@@ -1,9 +1,9 @@
-// Service Worker: ทำให้ติดตั้งเป็นแอปได้ และเปิดหน้าแอปได้เร็ว/เปิดได้แม้เน็ตหลุดชั่วคราว
+// Service Worker: ทำให้ติดตั้งเป็นแอปได้ เปิดหน้าแอปได้เร็ว/เปิดได้แม้เน็ตหลุดชั่วคราว และรับการแจ้งเตือน (Web Push)
 // ข้อมูลสต็อก (/api/...) จะดึงจากเซิร์ฟเวอร์เสมอ ไม่เก็บแคช
-const VERSION = 'v11';
+const VERSION = 'v12';
 const SHELL = `shell-${VERSION}`;
 const CDN = `cdn-${VERSION}`;
-const SHELL_FILES = ['./', './index.html', './config.js', './assets/app.css', './assets/app.js', './manifest.webmanifest',
+const SHELL_FILES = ['./', './index.html', './config.js', './assets/app.css', './assets/app.js', './assets/pro.css', './assets/pro.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/favicon-32.png'];
 
 self.addEventListener('install', e => {
@@ -39,4 +39,31 @@ self.addEventListener('fetch', e => {
       return res;
     }))));
   }
+});
+
+// ---- Web Push: แสดงการแจ้งเตือนแม้ปิดแอปอยู่ ----
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: e.data ? e.data.text() : '' }; }
+  const title = d.title || 'SistersLabStock';
+  e.waitUntil(self.registration.showNotification(title, {
+    body: d.body || '', tag: d.tag || 'stock', renotify: true,
+    icon: 'icons/icon-192.png', badge: 'icons/favicon-32.png',
+    data: { link: d.link || '#/dashboard', tenant: d.tenant || '' },
+  }));
+});
+
+// แตะการแจ้งเตือน → เปิดแอป (หรือสลับไปหน้าต่างที่เปิดอยู่) ที่หน้าที่เกี่ยวข้อง
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const d = e.notification.data || {};
+  const base = new URL('./', self.registration.scope);
+  if (d.tenant) base.searchParams.set('shop', d.tenant);
+  const target = base.href + (d.link || '#/dashboard');
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) {
+      if (c.url.startsWith(self.registration.scope) && 'focus' in c) { c.postMessage({ type: 'open-link', link: d.link || '#/dashboard' }); return c.focus(); }
+    }
+    return self.clients.openWindow(target);
+  }));
 });
