@@ -34,7 +34,8 @@ const DEPLETED = 'Depleted', DEPLETED_TH = 'หมดสต็อก';
 const stTh = s => s === DEPLETED ? DEPLETED_TH : STATUS[s] ? STATUS[s].th : s;
 const badge = s => s === DEPLETED ? `<span class="badge" style="background:var(--surface-2);color:var(--muted);border:1px solid var(--line)">${DEPLETED_TH}</span>`
   : `<span class="badge ${STATUS[s] ? STATUS[s].cls : ''}">${esc(STATUS[s] ? STATUS[s].th : s)}</span>`;
-const typeBadge = t => `<span class="badge plain t-${t}">${t === 'IN' ? '<i class="bi bi-arrow-down"></i> รับเข้า' : '<i class="bi bi-arrow-up"></i> เบิกออก'}</span>`;
+const typeBadge = t => t === 'TRF' ? '<span class="badge plain t-TRF"><i class="bi bi-arrow-left-right"></i> โอนย้าย</span>'
+  : `<span class="badge plain t-${t}">${t === 'IN' ? '<i class="bi bi-arrow-down"></i> รับเข้า' : '<i class="bi bi-arrow-up"></i> เบิกออก'}</span>`;
 const daysText = d => d === null || d === undefined || d > 90000 ? '-' : d < 0 ? `<span class="days-neg">เลย ${fmt(-d)} วัน</span>` : `${fmt(d)} วัน`;
 // ป้ายนับถอยหลังวันหมดอายุ เช่น "อีก 170 วัน" / "หมดวันนี้" / "เลย 5 วัน" (สีตามสถานะ)
 const cdText = d => d < 0 ? `เลย ${fmt(-d)} วัน` : d === 0 ? 'หมดวันนี้' : `อีก ${fmt(d)} วัน`;
@@ -54,7 +55,7 @@ async function api(fn, ...args) {
   try {
     res = await fetch(API_BASE + fn, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Session-Token': token, 'X-Client-Id': CLIENT_ID },
+      headers: { 'Content-Type': 'application/json', 'X-Session-Token': token, 'X-Client-Id': CLIENT_ID, ...(TENANT ? { 'X-Tenant': TENANT } : {}) },
       body: JSON.stringify(args),
     });
   } catch (e) {
@@ -70,7 +71,16 @@ async function api(fn, ...args) {
   return body.result;
 }
 
-const toast = (title, icon = 'success') => Swal.fire({ toast: true, position: 'top-end', icon, title, showConfirmButton: false, timer: 2200, timerProgressBar: true });
+// กล่องแจ้งเตือนแบบซ้อนกันแล้วหายไปเอง (assets/pro.js) — ถ้าไม่มีใช้ toast ของ SweetAlert
+const toast = (title, icon = 'success') => window.notify ? window.notify(title, icon)
+  : Swal.fire({ toast: true, position: 'top-end', icon, title, showConfirmButton: false, timer: 2200, timerProgressBar: true });
+// รหัสร้าน (โหมดหลายร้านค้า): จาก ?shop= ในลิงก์ หรือที่จำไว้ตอนเข้าสู่ระบบ · ว่าง = ระบบหลัก
+const TENANT = (() => {
+  const q = (new URLSearchParams(location.search).get('shop') || '').trim().toLowerCase();
+  if (q === 'main') { try { localStorage.removeItem('stock_tenant'); } catch (e) {} return ''; }
+  if (q) { try { localStorage.setItem('stock_tenant', JSON.stringify(q)); } catch (e) {} return q; }
+  try { return JSON.parse(localStorage.getItem('stock_tenant') || '""') || ''; } catch (e) { return ''; }
+})();
 const fail = e => Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: e.message || String(e) });
 const loading = title => Swal.fire({ title, allowOutsideClick: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
 
@@ -211,7 +221,7 @@ function showApp() {
   startAutoRefresh();
   refreshMe();
   // บันทึกที่อยู่เว็บจริง ให้ลิงก์ในอีเมลตั้งรหัสผ่านใหม่ชี้กลับมาที่นี่ (เฉพาะ https)
-  if (S.session.role === 'Admin' && location.protocol === 'https:') api('setAppUrl', location.origin + location.pathname).catch(() => {});
+  if (S.session.role === 'Admin' && location.protocol === 'https:') api('setAppUrl', location.origin + location.pathname + (TENANT ? '?shop=' + encodeURIComponent(TENANT) : '')).catch(() => {});
 }
 function showLogin() {
   $('#app-view').classList.add('hidden');
@@ -401,6 +411,7 @@ async function changePassword() {
 $('#bn-more').addEventListener('click', () => {
   const items = [
     ['docs', 'journal-text', 'ประวัติเอกสาร'], ['reorder', 'cart3', 'สินค้าที่ต้องสั่งซื้อ'], ['count', 'clipboard-check', 'ตรวจนับสต็อก'], ['report', 'bar-chart-line', 'รายงานความเคลื่อนไหว'],
+    ...(window.PRO_MENU ? window.PRO_MENU() : []),
     ['settings', 'sliders', 'ตั้งค่า Stock', 'Admin'], ['users', 'people', 'ผู้ใช้งาน', 'Admin'],
   ].filter(i => !i[3] || can(i[3]));
   Swal.fire({
@@ -895,6 +906,9 @@ async function pickProduct(p) {
       MV.picked.lots = d.lots || [];
       MV.picked.category = MV.picked.category || d.category || '';
       if (!MV.picked.warehouse) MV.picked.warehouse = d.warehouse || '';
+      // ราคาทุนล่าสุด/ราคาตั้งต้นของสินค้า (ใช้เป็นค่าเริ่มต้นของช่องราคาทุน)
+      if (MV.picked.cost === undefined || MV.picked.cost === '') MV.picked.cost = d.lastCost || d.defaultCost || '';
+      MV.picked.unit = d.unit || '';
       renderPicker();
     } catch (e) { MV.picked.lots = []; renderPicker(); }
   }
@@ -957,7 +971,8 @@ function renderPicker(loadingLots = false) {
         <label class="field"><span>คลังที่จัดเก็บ <em class="req">*</em></span><select class="select" id="pk-wh"><option value="">— เลือกคลัง —</option>${S.warehouses.map(w => `<option ${w === P.warehouse ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select></label>
         <label class="field"><span>หมวดหมู่ <em class="req">*</em></span><select class="select" id="pk-cat"><option value="">— เลือกหมวด —</option>${S.categories.map(c => `<option ${c === P.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
       </div>
-      <div class="qty-row"><label class="field"><span>จำนวนที่รับเข้า</span>${stepperHtml('pk-qty', P.qty)}</label>
+      <div class="qty-row"><label class="field"><span>จำนวนที่รับเข้า${P.unit ? ` (${esc(P.unit)})` : ''}</span>${stepperHtml('pk-qty', P.qty)}</label>
+        <label class="field"><span>ราคาทุน/หน่วย (บาท)</span><input class="input" id="pk-cost" type="number" inputmode="decimal" min="0" step="any" value="${esc(P.cost === undefined ? '' : P.cost)}" placeholder="ไม่บังคับ" style="max-width:140px"></label>
         <button class="btn btn-primary btn-lg" id="pk-add"><i class="bi bi-plus-lg"></i> เพิ่มลงรายการ</button></div>`;
   }
   box.innerHTML = head + body + '<div class="picker-error" id="pk-error"></div>';
@@ -965,7 +980,7 @@ function renderPicker(loadingLots = false) {
   bindStepper(box, inp => { P.qty = inp.value; });
   $$('input[name="pk-lot"]', box).forEach(r => r.onchange = () => { P.sel = +r.value; renderPicker(); $('#pk-qty').focus(); });
   const bindVal = (id, key, ev = 'input') => { const el = $('#' + id); if (el) el.addEventListener(ev, () => { P[key] = el.value; }); };
-  bindVal('pk-barcode', 'barcode'); bindVal('pk-name', 'name'); bindVal('pk-wh', 'warehouse', 'change'); bindVal('pk-cat', 'category', 'change'); bindVal('pk-exp', 'exp', 'change');
+  bindVal('pk-barcode', 'barcode'); bindVal('pk-name', 'name'); bindVal('pk-cost', 'cost'); bindVal('pk-wh', 'warehouse', 'change'); bindVal('pk-cat', 'category', 'change'); bindVal('pk-exp', 'exp', 'change');
   const lotEl = $('#pk-lot');
   if (lotEl) lotEl.addEventListener('input', () => {
     P.lot = lotEl.value;
@@ -1005,7 +1020,9 @@ function addPicked() {
     if (!cat) return err('กรุณาเลือกหมวดหมู่');
     const ex = (P.lots || []).find(l => l.lot === lot);
     if (ex && ex.exp && ex.exp !== exp && !confirm(`Lot ${lot} เดิมมีวันหมดอายุ ${ex.exp}\nแต่คุณกรอก ${exp}\n\nยืนยันใช้วันที่ใหม่?`)) return false;
-    line = { barcode, productName: name, lotNo: lot, expDate: exp, warehouse: wh, category: cat, qty, isNew: P.isNew };
+    const costRaw = $('#pk-cost') ? $('#pk-cost').value.trim() : '';
+    if (costRaw !== '' && !(num(costRaw) >= 0)) return err('ราคาทุนต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป');
+    line = { barcode, productName: name, lotNo: lot, expDate: exp, warehouse: wh, category: cat, qty, isNew: P.isNew, unitCost: costRaw === '' ? '' : num(costRaw) };
     MV.warehouse.IN = MV.warehouse.IN || wh;
   }
   const idx = cart().findIndex(l => lineKey(l) === lineKey(line));
@@ -1039,7 +1056,7 @@ function renderCart() {
     return `<div class="cart-item ${MV.flash === lineKey(l) ? 'flash' : ''}" data-i="${i}">
       <span class="ci-no">${i + 1}</span>
       <div class="ci-main"><strong>${esc(l.productName)}${l.isNew ? ' <span class="pill">ใหม่</span>' : ''}</strong>
-        <div class="ci-meta"><span>Lot <b class="mono">${esc(l.lotNo)}</b></span><span>Exp <b>${fmtDate(l.expDate)}</b></span><span class="tag-wh">${esc(l.warehouse)}</span>${st && st !== 'Normal' ? badge(st) : ''}</div></div>
+        <div class="ci-meta"><span>Lot <b class="mono">${esc(l.lotNo)}</b></span><span>Exp <b>${fmtDate(l.expDate)}</b></span><span class="tag-wh">${esc(l.warehouse)}</span>${MV.mode === 'IN' && l.unitCost !== '' && l.unitCost !== undefined ? `<span>ทุน <b>฿${fmt(l.unitCost)}</b></span>` : ''}${st && st !== 'Normal' ? badge(st) : ''}</div></div>
       <div class="ci-qty">${stepperHtml('ci-q-' + i, l.qty, 'sm')}<div class="ci-after ${after < 0 ? 'warn' : ''}">คงเหลือหลังบันทึก <b>${fmt(after)}</b></div></div>
       <button class="btn btn-ghost btn-sm btn-icon" data-del="${i}" title="ลบรายการนี้"><i class="bi bi-trash3"></i></button></div>`;
   }).join('')}</div>
@@ -1080,23 +1097,40 @@ $('#mv-save').addEventListener('click', async () => {
   const date = $('#mv-date').value || isoDate();
   const word = MV.mode === 'IN' ? 'รับเข้า' : 'เบิกออก';
   const total = list.reduce((s, l) => s + num(l.qty), 0);
+  const isIn = MV.mode === 'IN';
+  const hasCost = l => l.unitCost !== '' && l.unitCost !== undefined;
+  const value = list.reduce((s, l) => s + (hasCost(l) ? num(l.qty) * num(l.unitCost) : 0), 0);
+  // รับเข้า: ผู้จำหน่าย · เบิกออก: เหตุผลการเบิก (ใช้แยกต้นทุนที่ใช้ไป / ความสูญเสีย ในรายงานต้นทุน)
+  const sups = (window.PRO && PRO.suppliers) || [];
+  const extra = isIn
+    ? `<label class="field swal-left" style="margin-bottom:10px"><span>ผู้จำหน่าย (ไม่บังคับ)</span><input class="input" id="mv-sup" list="mv-sup-list" value="${esc(MV.supplier || '')}" placeholder="ชื่อผู้จำหน่าย"><datalist id="mv-sup-list">${sups.filter(s => s.active).map(s => `<option value="${esc(s.name)}">`).join('')}</datalist></label>`
+    : `<label class="field swal-left" style="margin-bottom:10px"><span>เหตุผลการเบิก</span><select class="select" id="mv-reason">
+        <option value="use">ใช้งาน / จ่ายให้ผู้ป่วย-ลูกค้า</option><option value="expired">ทิ้ง — หมดอายุ</option><option value="damaged">ทิ้ง — ชำรุด/เสียหาย</option>
+        <option value="lost">สูญหาย</option><option value="return">คืนผู้จำหน่าย</option><option value="other">อื่น ๆ</option></select></label>`;
   const r = await Swal.fire({
     title: `ยืนยันบันทึก${word}`,
-    html: `<p class="swal-left" style="margin-bottom:10px">วันที่ <b>${fmtDate(date)}</b> · <b>${list.length}</b> รายการ · รวม <b>${fmt(total)}</b> ชิ้น${MV.note[MV.mode] ? `<br>หมายเหตุ: ${esc(MV.note[MV.mode])}` : ''}</p>
-      <div class="swal-summary"><table class="tbl"><thead><tr><th>สินค้า</th><th>Lot</th><th>วันหมดอายุ</th><th>คลัง</th><th class="num">จำนวน</th></tr></thead><tbody>
-      ${list.map(l => `<tr><td>${esc(l.productName)}</td><td class="mono">${esc(l.lotNo)}</td><td class="nowrap">${fmtDate(l.expDate)}</td><td>${esc(l.warehouse)}</td><td class="num"><b>${fmt(l.qty)}</b></td></tr>`).join('')}</tbody></table></div>`,
-    width: 640, showCancelButton: true, confirmButtonText: `<i class="bi bi-check2"></i> ยืนยันบันทึก`, cancelButtonText: 'กลับไปแก้ไข',
+    html: `<p class="swal-left" style="margin-bottom:10px">วันที่ <b>${fmtDate(date)}</b> · <b>${list.length}</b> รายการ · รวม <b>${fmt(total)}</b> ชิ้น${isIn && value ? ` · มูลค่า <b>฿${fmt(value)}</b>` : ''}${MV.note[MV.mode] ? `<br>หมายเหตุ: ${esc(MV.note[MV.mode])}` : ''}</p>
+      ${extra}
+      <div class="swal-summary"><table class="tbl"><thead><tr><th>สินค้า</th><th>Lot</th><th>วันหมดอายุ</th><th>คลัง</th><th class="num">จำนวน</th>${isIn ? '<th class="num">ทุน/หน่วย</th>' : ''}</tr></thead><tbody>
+      ${list.map(l => `<tr><td>${esc(l.productName)}</td><td class="mono">${esc(l.lotNo)}</td><td class="nowrap">${fmtDate(l.expDate)}</td><td>${esc(l.warehouse)}</td><td class="num"><b>${fmt(l.qty)}</b></td>${isIn ? `<td class="num">${hasCost(l) ? fmt(l.unitCost) : '<span class="muted">-</span>'}</td>` : ''}</tr>`).join('')}</tbody></table></div>`,
+    width: 680, showCancelButton: true, confirmButtonText: `<i class="bi bi-check2"></i> ยืนยันบันทึก`, cancelButtonText: 'กลับไปแก้ไข',
     confirmButtonColor: getComputedStyle(document.documentElement).getPropertyValue(MV.mode === 'IN' ? '--blue' : '--out'),
+    preConfirm: () => ({ supplier: $('#mv-sup') ? $('#mv-sup').value.trim() : '', reason: $('#mv-reason') ? $('#mv-reason').value : '' }),
   });
   if (!r.isConfirmed) return;
+  if (isIn) MV.supplier = r.value.supplier;
   loading('กำลังบันทึก...');
   try {
-    const res = await api('saveBatch', { type: MV.mode, date, note: MV.note[MV.mode], items: list.map(l => ({ barcode: l.barcode, productName: l.productName, lotNo: l.lotNo, expDate: l.expDate, qty: num(l.qty), warehouse: l.warehouse, category: l.category })) });
+    const res = await api('saveBatch', { type: MV.mode, date, note: MV.note[MV.mode], supplier: r.value.supplier, reason: r.value.reason,
+      items: list.map(l => ({ barcode: l.barcode, productName: l.productName, lotNo: l.lotNo, expDate: l.expDate, qty: num(l.qty), warehouse: l.warehouse, category: l.category,
+        ...(isIn && hasCost(l) ? { unitCost: num(l.unitCost) } : {}) })) });
     if (!res.success) { Swal.fire({ icon: 'error', title: 'บันทึกไม่สำเร็จ', text: res.message }); return; }
     const mode = MV.mode;
     MV.carts[mode] = []; MV.note[mode] = ''; saveDraft();
     closePicker();
     renderMove({ params: new URLSearchParams(), changed: false });
+    // มูลค่าเกินวงเงิน → ส่งคำขออนุมัติแล้ว (ยังไม่ตัดสต็อก)
+    if (res.pending) { Swal.fire({ icon: 'info', title: 'ส่งคำขออนุมัติแล้ว', html: `${esc(res.message)}<br><a href="#/approvals">ดูสถานะคำขอ</a>` }); return; }
     await loadAll(true);
     const done = await Swal.fire({
       icon: 'success', title: 'บันทึกเรียบร้อย',
@@ -2337,7 +2371,7 @@ function printReport({ title, subtitle, file, kpis = [], cols, rows, align = {},
   renderPdf(pdfHeader(title, subtitle) + kpiHtml + body + `<div style="margin-top:14px;font-size:9px;color:#858a92">Sisters Foundation · ${esc(title)}</div>`, `${file}_${isoDate()}`, orientation);
 }
 function printDocSlip(d) {
-  const word = d.type === 'IN' ? 'ใบรับสินค้าเข้าคลัง' : 'ใบเบิกสินค้าออกจากคลัง';
+  const word = d.type === 'IN' ? 'ใบรับสินค้าเข้าคลัง' : d.type === 'TRF' ? `ใบโอนย้ายสินค้า → ${d.toWarehouse || ''}` : 'ใบเบิกสินค้าออกจากคลัง';
   const total = d.items.reduce((s, i) => s + i.qty, 0);
   const cell = 'font-size:11px;padding:6px 8px;border:1px solid #e6e0d5';
   const html = pdfHeader(word, `เลขที่ ${d.docNo}`) + `
