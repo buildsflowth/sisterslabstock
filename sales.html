@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ระบบจัดการสต็อกสินค้าออนไลน์ — ทดลองใช้ฟรี</title>
+<meta name="description" content="ระบบสต็อกสินค้าบนเว็บและมือถือ: Lot/วันหมดอายุ ต้นทุนและมูลค่าสต็อก ใบสั่งซื้อ โอนย้ายคลัง ขั้นตอนอนุมัติ แจ้งเตือนนอกแอป">
+<link rel="icon" href="icons/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+<style>
+  :root { --bg:#f4f1eb; --surface:#fff; --beige:#ece4d6; --beige-ink:#6f604a; --line:#e6e0d5; --ink:#1a1c20; --muted:#6b7078; --blue:#2b5486; --ok:#4a7a62; --crit:#a53c33; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'IBM Plex Sans Thai', system-ui, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.6; }
+  a { color: var(--blue); }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+  header { padding: 18px 0; } header .wrap { display: flex; align-items: center; justify-content: space-between; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; }
+  .logo img { width: 34px; height: 34px; border-radius: 9px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 10px; border: 1px solid transparent; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn-primary { background: var(--ink); color: #fff; } .btn-primary:hover { background: #33363c; }
+  .btn-ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+  .hero { padding: 56px 0 40px; text-align: center; }
+  .hero h1 { font-size: clamp(1.9rem, 4.5vw, 3rem); line-height: 1.25; margin: 0 0 16px; letter-spacing: -.01em; }
+  .hero p { font-size: 1.1rem; color: var(--muted); max-width: 680px; margin: 0 auto 26px; }
+  .hero .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .tag { display: inline-block; background: var(--beige); color: var(--beige-ink); padding: 4px 12px; border-radius: 20px; font-size: .85rem; font-weight: 500; margin-bottom: 16px; }
+  section { padding: 44px 0; } h2 { font-size: 1.7rem; text-align: center; margin: 0 0 8px; } .sub { text-align: center; color: var(--muted); margin: 0 0 30px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+  .feat i { font-size: 1.5rem; color: var(--blue); } .feat h3 { margin: 10px 0 6px; font-size: 1.05rem; } .feat p { margin: 0; color: var(--muted); font-size: .93rem; }
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; align-items: stretch; }
+  .plan { display: flex; flex-direction: column; } .plan.hot { border: 2px solid var(--ink); }
+  .plan h3 { margin: 0; } .price { font-size: 2.1rem; font-weight: 700; margin: 8px 0 0; } .price small { font-size: .9rem; font-weight: 400; color: var(--muted); }
+  .plan ul { list-style: none; padding: 0; margin: 16px 0 20px; flex: 1; font-size: .93rem; line-height: 2; }
+  .plan li i { color: var(--ok); margin-right: 6px; } .plan li.no { color: var(--muted); } .plan li.no i { color: var(--muted); }
+  .seg { display: inline-flex; background: var(--beige); padding: 4px; border-radius: 10px; margin: 0 auto 24px; } .seg button { border: 0; background: none; font: inherit; padding: 6px 16px; border-radius: 7px; cursor: pointer; color: var(--beige-ink); }
+  .seg button.active { background: var(--surface); color: var(--ink); font-weight: 600; } .center { text-align: center; }
+  form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 680px; margin: 0 auto; }
+  form label { display: flex; flex-direction: column; gap: 5px; font-size: .88rem; color: var(--muted); } form .full { grid-column: 1 / -1; }
+  input, select, textarea { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); }
+  .msg { grid-column: 1 / -1; padding: 12px 14px; border-radius: 9px; display: none; } .msg.ok { display: block; background: #e7efe9; color: var(--ok); } .msg.err { display: block; background: #f5e2df; color: var(--crit); }
+  footer { padding: 30px 0 40px; text-align: center; color: var(--muted); font-size: .85rem; }
+  @media (max-width: 600px) { form { grid-template-columns: 1fr; } header .btn-ghost { display: none; } }
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="logo"><img src="icons/icon-192.png" alt="">ระบบสต็อกออนไลน์</div>
+  <div><a class="btn btn-ghost" href="./">เข้าสู่ระบบ</a> <a class="btn btn-primary" href="#trial">ทดลองใช้ฟรี</a></div></div></header>
+
+<div class="hero wrap"><span class="tag">สำหรับคลินิก ร้านค้า และธุรกิจที่มีหลายสาขา</span>
+  <h1>รู้ทุกความเคลื่อนไหวของสต็อก<br>และรู้ว่าเงินจมอยู่ตรงไหน</h1>
+  <p>รับเข้า–เบิกออกด้วยการสแกนบาร์โค้ด ติดตาม Lot และวันหมดอายุ คำนวณต้นทุนและมูลค่าสต็อกอัตโนมัติ พร้อมแจ้งเตือนบนมือถือแม้ปิดแอป</p>
+  <div class="cta"><a class="btn btn-primary" href="#trial"><i class="bi bi-rocket-takeoff"></i> ขอทดลองใช้ 14 วัน</a><a class="btn btn-ghost" href="#plans">ดูแพ็กเกจ</a></div></div>
+
+<section><div class="wrap"><h2>ครบตั้งแต่ร้านเล็กถึงธุรกิจหลายสาขา</h2><p class="sub">ใช้ได้ทั้งคอมพิวเตอร์ แท็บเล็ต และมือถือ — ติดตั้งเป็นแอปได้ ไม่ต้องดาวน์โหลดจาก Store</p>
+  <div class="grid" id="feats"></div></div></section>
+
+<section id="plans"><div class="wrap"><h2>แพ็กเกจ</h2><p class="sub">เริ่มทดลองใช้ฟรี ไม่ต้องใช้บัตรเครดิต</p>
+  <div class="center"><div class="seg" id="cycle"><button class="active" data-v="m">รายเดือน</button><button data-v="y">รายปี (ประหยัดกว่า)</button></div></div>
+  <div class="plans" id="plan-list"><div class="card center">กำลังโหลดแพ็กเกจ...</div></div></div></section>
+
+<section id="trial"><div class="wrap"><h2>ขอทดลองใช้ฟรี</h2><p class="sub">กรอกข้อมูล แล้วทีมงานจะติดต่อกลับพร้อมลิงก์เข้าสู่ระบบของร้านคุณ</p>
+  <form id="f" class="card" novalidate>
+    <label>ชื่อผู้ติดต่อ *<input name="name" required maxlength="120" autocomplete="name"></label>
+    <label>ชื่อธุรกิจ<input name="business" maxlength="120" autocomplete="organization"></label>
+    <label>เบอร์โทร<input name="phone" type="tel" maxlength="40" autocomplete="tel"></label>
+    <label>อีเมล<input name="email" type="email" maxlength="120" autocomplete="email"></label>
+    <label class="full">แพ็กเกจที่สนใจ<select name="plan" id="plan-sel"><option value="">ยังไม่แน่ใจ</option></select></label>
+    <label class="full">ข้อความเพิ่มเติม<textarea name="message" rows="3" maxlength="1000" placeholder="เช่น จำนวนสาขา จำนวนสินค้าโดยประมาณ"></textarea></label>
+    <div class="msg" id="msg"></div>
+    <button class="btn btn-primary full" type="submit" id="send"><i class="bi bi-send"></i> ส่งข้อมูล</button>
+  </form></div></section>
+
+<footer>© <span id="yr"></span> ระบบสต็อกออนไลน์ · <a href="./">เข้าสู่ระบบ</a></footer>
+
+<script src="config.js"></script>
+<script>
+'use strict';
+const API = ((window.STOCK_CONFIG || {}).apiBase || '').replace(/\/+$/, '') || 'api';
+const call = async (fn, ...args) => {
+  const r = await fetch(API + '/' + fn, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(b.error || r.statusText);
+  return b.result;
+};
+const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const baht = n => '฿' + Number(n || 0).toLocaleString('th-TH');
+document.getElementById('yr').textContent = new Date().getFullYear();
+
+const FEATS = [
+  ['upc-scan', 'สแกนรับเข้า–เบิกออก', 'ใช้กล้องมือถือหรือเครื่องสแกน บันทึกทีละหลายรายการ พร้อมใบรับ/เบิก PDF'],
+  ['hourglass-split', 'Lot & วันหมดอายุ (FEFO)', 'เตือนของใกล้หมดอายุ แนะนำให้เบิก Lot ที่หมดอายุก่อน ลดของเสีย'],
+  ['cash-coin', 'ต้นทุน & มูลค่าสต็อก', 'มูลค่าคงเหลือ ต้นทุนที่ใช้ไป ความสูญเสีย วิเคราะห์ ABC ของค้างสต็อก และงบประมาณรายหมวด'],
+  ['truck', 'ใบสั่งซื้อ & ผู้จำหน่าย', 'สร้าง PO จากรายการที่ต้องสั่ง ขออนุมัติ รับของตาม PO และดูประวัติราคา'],
+  ['arrow-left-right', 'หลายคลัง / หลายสาขา', 'โอนย้ายสินค้าระหว่างคลัง ต้นทุนติดไปกับ Lot อัตโนมัติ'],
+  ['patch-check', 'ขั้นตอนอนุมัติ', 'การเบิกที่มูลค่าเกินวงเงินต้องให้ผู้ดูแลอนุมัติก่อนตัดสต็อก'],
+  ['phone-vibrate', 'แจ้งเตือนบนมือถือ', 'ของใกล้หมด ใกล้หมดอายุ และคำขออนุมัติ เด้งเตือนแม้ปิดแอปอยู่'],
+  ['shield-check', 'สิทธิ์ผู้ใช้ & Audit log', 'กำหนดสิทธิ์ Admin/Staff/Viewer และดูย้อนหลังได้ว่าใครทำอะไรเมื่อไร'],
+];
+document.getElementById('feats').innerHTML = FEATS.map(([i, t, d]) => `<div class="card feat"><i class="bi bi-${i}"></i><h3>${t}</h3><p>${d}</p></div>`).join('');
+
+const FEAT_TH = { cost: 'ต้นทุน & มูลค่าสต็อก', po: 'ผู้จำหน่าย / ใบสั่งซื้อ', push: 'แจ้งเตือนนอกแอป', approval: 'ขั้นตอนอนุมัติ', transfer: 'โอนย้ายคลัง', audit: 'Audit log' };
+let plans = [], cycle = 'm';
+function drawPlans() {
+  const box = document.getElementById('plan-list');
+  if (!plans.length) { box.innerHTML = '<div class="card center">ติดต่อสอบถามราคาได้ที่แบบฟอร์มด้านล่าง</div>'; return; }
+  const mid = plans.length >= 3 ? 1 : -1;
+  box.innerHTML = plans.map((p, i) => `<div class="card plan ${i === mid ? 'hot' : ''}"><h3>${esc(p.name)}</h3>
+    <div class="price">${cycle === 'y' ? baht(p.priceYear) + '<small>/ปี</small>' : baht(p.priceMonth) + '<small>/เดือน</small>'}</div>
+    <div style="color:var(--muted);font-size:.9rem">${esc(p.description || '')}</div>
+    <ul><li><i class="bi bi-check2"></i>ผู้ใช้ ${p.maxUsers ? p.maxUsers + ' คน' : 'ไม่จำกัด'}</li><li><i class="bi bi-check2"></i>คลัง/สาขา ${p.maxWarehouses ? p.maxWarehouses + ' แห่ง' : 'ไม่จำกัด'}</li>
+      <li><i class="bi bi-check2"></i>รับ–เบิก Lot วันหมดอายุ รายงาน</li>
+      ${Object.entries(FEAT_TH).map(([k, t]) => `<li class="${p.features.includes(k) ? '' : 'no'}"><i class="bi bi-${p.features.includes(k) ? 'check2' : 'dash'}"></i>${t}</li>`).join('')}</ul>
+    <a class="btn ${i === mid ? 'btn-primary' : 'btn-ghost'}" href="#trial" data-plan="${esc(p.code)}" style="justify-content:center">เลือกแพ็กเกจนี้</a></div>`).join('');
+  box.querySelectorAll('[data-plan]').forEach(a => a.onclick = () => { document.getElementById('plan-sel').value = a.dataset.plan; });
+}
+document.querySelectorAll('#cycle button').forEach(b => b.onclick = () => { cycle = b.dataset.v; document.querySelectorAll('#cycle button').forEach(x => x.classList.toggle('active', x === b)); drawPlans(); });
+call('getPublicPlans').then(p => {
+  plans = p || [];
+  document.getElementById('plan-sel').innerHTML += plans.map(x => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join('');
+  const q = new URLSearchParams(location.search).get('plan'); if (q) document.getElementById('plan-sel').value = q;
+  drawPlans();
+}).catch(() => { plans = []; drawPlans(); });
+
+document.getElementById('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, msg = document.getElementById('msg'), btn = document.getElementById('send');
+  const d = Object.fromEntries(new FormData(f));
+  const show = (cls, t) => { msg.className = 'msg ' + cls; msg.textContent = t; };
+  if (!d.name.trim() || (!d.phone.trim() && !d.email.trim())) return show('err', 'กรุณากรอกชื่อ และเบอร์โทรหรืออีเมลอย่างน้อยหนึ่งช่อง');
+  btn.disabled = true;
+  try {
+    const r = await call('requestTrial', d);
+    if (r && r.success) { show('ok', r.message); f.reset(); } else show('err', (r && r.message) || 'ส่งไม่สำเร็จ');
+  } catch (err) { show('err', 'ส่งไม่สำเร็จ: ' + err.message); }
+  btn.disabled = false;
+});
+</script>
+</body>
+</html>
