@@ -109,6 +109,24 @@
 .ticket p { margin: 8px 0; font-size: .88rem; white-space: pre-line; }
 .ticket .reply { background: var(--bg); border-left: 3px solid var(--ok); border-radius: 6px; padding: 8px 10px; font-size: .86rem; margin-bottom: 8px; white-space: pre-line; }
 
+/* ---------- ใบแจ้งหนี้ (ร้านค้า) + หลักฐานการชำระ ---------- */
+.inv-list { display: flex; flex-direction: column; }
+.inv-item { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.inv-item:last-child { border-bottom: 0; }
+.inv-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.inv-top > div:first-child { min-width: 0; }
+.inv-amt { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; white-space: nowrap; }
+.inv-amt b { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.slip-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.slip-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 20px; padding: 4px 10px; font: inherit; font-size: .8rem; cursor: pointer; }
+.slip-chip:hover { border-color: var(--blue); color: var(--blue); }
+.slip-chip small { color: var(--muted); }
+.slip-drop { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 22px 14px; border: 2px dashed var(--line-strong); border-radius: var(--radius); cursor: pointer; text-align: center; color: var(--muted); }
+.slip-drop:hover { border-color: var(--blue); color: var(--blue); }
+.slip-drop > i { font-size: 1.8rem; }
+.slip-drop img { max-width: 100%; max-height: 220px; border-radius: 8px; }
+.slip-img { max-width: 100%; max-height: 70vh; border-radius: 8px; border: 1px solid var(--line); }
+
 /* ---------- หน้าเข้าสู่ระบบ: ร้านค้า ---------- */
 .login-shop { margin-bottom: 14px; }
 .shop-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 20px; background: var(--beige); color: var(--beige-ink); font-size: .85rem; font-weight: 500; }
