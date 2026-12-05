@@ -1011,6 +1011,10 @@ const FEAT_TH = { cost: 'ต้นทุน & มูลค่าสต็อก'
 const appBase = () => location.origin + location.pathname;
 async function renderVendor({ params, changed }) {
   const el = pageEl('vendor');
+  if (!PRO.info) {   // หลังล็อกอินใหม่ ๆ ข้อมูลสิทธิ์อาจยังโหลดไม่เสร็จ — รอสักครู่ก่อนตัดสิน
+    el.innerHTML = '<div class="empty"><i class="bi bi-hourglass"></i>กำลังโหลด</div>';
+    for (let i = 0; i < 40 && !PRO.info; i++) await new Promise(r => setTimeout(r, 250));
+  }
   if (!PRO.info || !PRO.info.vendor) { el.innerHTML = empty('เฉพาะผู้ดูแลระบบหลัก'); return; }
   if (changed) {
     if (params.get('tab')) VD.tab = params.get('tab');
