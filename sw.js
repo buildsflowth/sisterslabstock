@@ -1,6 +1,6 @@
-// Service Worker: ทำให้ติดตั้งเป็นแอปได้ เปิดหน้าแอปได้เร็ว/เปิดได้แม้เน็ตหลุดชั่วคราว และรับการแจ้งเตือน (Web Push)
-// ข้อมูลสต็อก (/api/...) จะดึงจากเซิร์ฟเวอร์เสมอ ไม่เก็บแคช
-const VERSION = 'v12';
+// Service Worker: เธ—เธณเนเธซเนเธ•เธดเธ”เธ•เธฑเนเธเน€เธเนเธเนเธญเธเนเธ”เน เน€เธเธดเธ”เธซเธเนเธฒเนเธญเธเนเธ”เนเน€เธฃเนเธง/เน€เธเธดเธ”เนเธ”เนเนเธกเนเน€เธเนเธ•เธซเธฅเธธเธ”เธเธฑเนเธงเธเธฃเธฒเธง เนเธฅเธฐเธฃเธฑเธเธเธฒเธฃเนเธเนเธเน€เธ•เธทเธญเธ (Web Push)
+// เธเนเธญเธกเธนเธฅเธชเธ•เนเธญเธ (/api/...) เธเธฐเธ”เธถเธเธเธฒเธเน€เธเธดเธฃเนเธเน€เธงเธญเธฃเนเน€เธชเธกเธญ เนเธกเนเน€เธเนเธเนเธเธ
+const VERSION = 'v14';
 const SHELL = `shell-${VERSION}`;
 const CDN = `cdn-${VERSION}`;
 const SHELL_FILES = ['./', './index.html', './config.js', './assets/app.css', './assets/app.js', './assets/pro.css', './assets/pro.js', './manifest.webmanifest',
@@ -21,10 +21,10 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  if (/\.supabase\.co$/.test(url.hostname)) return;            // API บน Supabase: ไม่แคช
+  if (/\.supabase\.co$/.test(url.hostname)) return;            // API เธเธ Supabase: เนเธกเนเนเธเธ
   if (url.origin === self.location.origin) {
-    if (url.pathname.includes('/api/')) return;               // ข้อมูลจริง: ไม่แคช
-    // หน้าแอป: ใช้ของใหม่จากเซิร์ฟเวอร์ก่อน ถ้าออฟไลน์ใช้ของในแคช
+    if (url.pathname.includes('/api/')) return;               // เธเนเธญเธกเธนเธฅเธเธฃเธดเธ: เนเธกเนเนเธเธ
+    // เธซเธเนเธฒเนเธญเธ: เนเธเนเธเธญเธเนเธซเธกเนเธเธฒเธเน€เธเธดเธฃเนเธเน€เธงเธญเธฃเนเธเนเธญเธ เธ–เนเธฒเธญเธญเธเนเธฅเธเนเนเธเนเธเธญเธเนเธเนเธเธ
     e.respondWith(fetch(req).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(SHELL).then(c => c.put(req, copy)); }
       return res;
@@ -32,7 +32,7 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // ไลบรารีจาก CDN / ฟอนต์ / โลโก้: ใช้แคชก่อน (เวอร์ชันถูกล็อกไว้ใน URL)
+  // เนเธฅเธเธฃเธฒเธฃเธตเธเธฒเธ CDN / เธเธญเธเธ•เน / เนเธฅเนเธเน: เนเธเนเนเธเธเธเนเธญเธ (เน€เธงเธญเธฃเนเธเธฑเธเธ–เธนเธเธฅเนเธญเธเนเธงเนเนเธ URL)
   if (/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.(googleapis|gstatic)\.com|i\.postimg\.cc/.test(url.hostname)) {
     e.respondWith(caches.open(CDN).then(c => c.match(req).then(hit => hit || fetch(req).then(res => {
       if (res.ok || res.type === 'opaque') c.put(req, res.clone());
@@ -41,7 +41,7 @@ self.addEventListener('fetch', e => {
   }
 });
 
-// ---- Web Push: แสดงการแจ้งเตือนแม้ปิดแอปอยู่ ----
+// ---- Web Push: เนเธชเธ”เธเธเธฒเธฃเนเธเนเธเน€เธ•เธทเธญเธเนเธกเนเธเธดเธ”เนเธญเธเธญเธขเธนเน ----
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: e.data ? e.data.text() : '' }; }
@@ -53,7 +53,7 @@ self.addEventListener('push', e => {
   }));
 });
 
-// แตะการแจ้งเตือน → เปิดแอป (หรือสลับไปหน้าต่างที่เปิดอยู่) ที่หน้าที่เกี่ยวข้อง
+// เนเธ•เธฐเธเธฒเธฃเนเธเนเธเน€เธ•เธทเธญเธ โ’ เน€เธเธดเธ”เนเธญเธ (เธซเธฃเธทเธญเธชเธฅเธฑเธเนเธเธซเธเนเธฒเธ•เนเธฒเธเธ—เธตเนเน€เธเธดเธ”เธญเธขเธนเน) เธ—เธตเนเธซเธเนเธฒเธ—เธตเนเน€เธเธตเนเธขเธงเธเนเธญเธ
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const d = e.notification.data || {};
