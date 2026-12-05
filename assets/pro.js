@@ -917,9 +917,13 @@ async function renderSupport() {
   el.innerHTML = `<div class="kpis">${kpi('k-blue', 'box2-heart', 'แพ็กเกจ', esc(t.plan || '-'), esc(t.name))}${kpi(t.readOnly || t.blocked ? 'k-crit' : 'k-beige', 'activity', 'สถานะ', ST[t.status] || t.status, t.message ? esc(t.message) : '')}
       ${kpi(t.daysLeft !== null && t.daysLeft <= 7 ? 'k-warn' : 'k-blue', 'calendar-check', t.status === 'trial' ? 'สิ้นสุดทดลองใช้' : 'ใช้งานได้ถึง', end ? fmtDate(end) : 'ไม่กำหนด', t.daysLeft !== null ? `เหลือ ${t.daysLeft} วัน` : '')}
       ${kpi('k-beige', 'shop', 'รหัสร้าน', `<span class="mono">${esc(t.code)}</span>`, 'ใช้ตอนเข้าสู่ระบบ')}</div>
-    ${bill ? `<div class="card p0"><div class="card-head pad"><h3>ใบแจ้งหนี้</h3></div>${table([['เลขที่'], ['วันที่'], ['รายการ'], ['ครบกำหนด'], ['จำนวนเงิน', 'num'], ['สถานะ']],
-      bill.invoices.map(i => `<tr><td class="mono">${esc(i.invNo)}</td><td>${fmtDate(i.issueDate)}</td><td>${esc(i.description)}</td><td>${fmtDate(i.dueDate)}</td><td class="num strong">${baht(i.amount)}</td>
-        <td>${i.status === 'paid' ? `<span class="badge pst-ok">ชำระแล้ว ${fmtDate(i.paidAt)}</span>` : i.status === 'void' ? '<span class="badge pst-muted">ยกเลิก</span>' : `<span class="badge pst-warn">รอชำระ</span>`}</td></tr>`), 'ยังไม่มีใบแจ้งหนี้')}</div>` : ''}
+    ${bill ? `<div class="card"><div class="card-head"><h3>ใบแจ้งหนี้</h3></div>${bill.invoices.length ? `<div class="inv-list">${bill.invoices.map(i => `<div class="inv-item">
+        <div class="inv-top"><div><b class="mono">${esc(i.invNo)}</b><div class="small">${esc(i.description)}</div>
+          <small class="muted">ออก ${fmtDate(i.issueDate)} · ครบกำหนด <span class="${i.status === 'unpaid' && i.dueDate < isoDate() ? 'neg' : ''}">${fmtDate(i.dueDate)}</span></small></div>
+          <div class="inv-amt"><b>${baht(i.amount)}</b>${invBadge(i)}</div></div>
+        ${slipChips(i)}
+        ${i.status === 'unpaid' ? `<div class="row-gap" style="justify-content:flex-end;margin-top:8px"><button class="btn btn-primary btn-sm" data-slip="${esc(i.invNo)}"><i class="bi bi-paperclip"></i> แนบหลักฐานการชำระ</button></div>` : ''}</div>`).join('')}</div>`
+      : empty('ยังไม่มีใบแจ้งหนี้')}</div>` : ''}
     <div class="grid-2"><div class="card"><div class="card-head"><h3><i class="bi bi-life-preserver"></i> แจ้งปัญหา / สอบถาม</h3></div>
         <div class="form-grid"><label class="field"><span>หัวข้อ</span><input class="input" id="sp-sub" maxlength="200"></label>
         <label class="field"><span>รายละเอียด</span><textarea class="input" id="sp-body" rows="5" maxlength="3000"></textarea></label>
@@ -928,6 +932,75 @@ async function renderSupport() {
         <div class="list-head"><b>${esc(k.subject)}</b><span class="badge pst-${k.status === 'closed' ? 'muted' : k.status === 'answered' ? 'ok' : 'warn'}">${k.status === 'closed' ? 'ปิดแล้ว' : k.status === 'answered' ? 'ตอบแล้ว' : 'รอตอบ'}</span></div>
         <small class="muted">${esc(k.user)} · ${fmtTs(k.ts)}</small><p>${esc(k.body)}</p>${k.reply ? `<div class="reply"><i class="bi bi-reply"></i> ${esc(k.reply)} <small class="muted">${fmtTs(k.repliedTs)}</small></div>` : ''}</div>`).join('') : empty('ยังไม่มีเรื่องที่แจ้ง')}</div></div></div>`;
   $('#sp-send').onclick = async () => { try { if (okMsg(await api('submitTicket', { subject: val('sp-sub'), body: val('sp-body') }))) renderSupport(); } catch (e) { fail(e); } };
+  $$('[data-slip]', el).forEach(b => b.onclick = () => uploadSlip(bill.invoices.find(i => i.invNo === b.dataset.slip)));
+  bindSlipViews(el, 'getPaymentSlip');
+}
+
+// ---------------------------------------------------------------- หลักฐานการชำระเงิน (สลิป / PDF)
+const invBadge = i => i.status === 'paid' ? `<span class="badge pst-ok">ชำระแล้ว ${fmtDate(i.paidAt)}</span>` : i.status === 'void' ? '<span class="badge pst-muted">ยกเลิก</span>'
+  : (i.slips || []).length ? '<span class="badge pst-blue">ส่งหลักฐานแล้ว รอตรวจสอบ</span>' : '<span class="badge pst-warn">รอชำระ</span>';
+const slipChips = i => (i.slips || []).length ? `<div class="slip-chips">${i.slips.map((s, n) => `<button type="button" class="slip-chip" data-slipview="${esc(s.id)}" title="${esc(s.note)}">
+  <i class="bi bi-${/pdf/.test(s.mime) ? 'file-earmark-pdf' : 'image'}"></i> หลักฐาน ${n + 1} <small>${fmtTs(s.ts)}</small></button>`).join('')}</div>` : '';
+function bindSlipViews(el, fn) { $$('[data-slipview]', el).forEach(b => b.onclick = () => viewSlip(fn, b.dataset.slipview)); }
+const readAsDataUrl = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('อ่านไฟล์ไม่ได้')); r.readAsDataURL(f); });
+// ย่อรูปให้ด้านยาวไม่เกิน 1600px (JPEG) เพื่อให้อัปโหลดเร็วและไม่เกินขนาดที่รับได้
+async function shrinkImage(file) {
+  const src = await readAsDataUrl(file);
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('ไฟล์รูปภาพไม่ถูกต้อง')); i.src = src; });
+  const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+async function uploadSlip(inv) {
+  if (!inv) return;
+  let file = null;
+  const r = await Swal.fire({
+    title: 'แนบหลักฐานการชำระเงิน', width: 520,
+    html: `<div class="swal-left form-grid"><p class="small">${esc(inv.invNo)} · ${esc(inv.description)}<br><b>ยอดชำระ ${baht(inv.amount)}</b></p>
+      <label class="slip-drop" id="sl-drop"><input type="file" id="sl-file" accept="image/*,application/pdf" hidden>
+        <i class="bi bi-cloud-arrow-up"></i><span id="sl-name">แตะเพื่อเลือกรูปสลิป หรือไฟล์ PDF</span><img id="sl-prev" alt="" hidden></label>
+      <label class="field"><span>หมายเหตุ (เช่น โอนจากธนาคาร / เวลาโอน)</span><input class="input" id="sl-note" maxlength="300"></label></div>`,
+    showCancelButton: true, confirmButtonText: '<i class="bi bi-send"></i> ส่งหลักฐาน', cancelButtonText: 'ยกเลิก', showLoaderOnConfirm: true,
+    didOpen: () => {
+      $('#sl-file').onchange = e => {
+        file = e.target.files[0] || null;
+        $('#sl-name').textContent = file ? `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)` : 'แตะเพื่อเลือกรูปสลิป หรือไฟล์ PDF';
+        const p = $('#sl-prev');
+        if (file && /^image\//.test(file.type)) { p.src = URL.createObjectURL(file); p.hidden = false; } else p.hidden = true;
+      };
+    },
+    preConfirm: async () => {
+      if (!file) return Swal.showValidationMessage('กรุณาเลือกไฟล์');
+      try {
+        let data;
+        if (file.type === 'application/pdf') {
+          if (file.size > 2 * 1024 * 1024) return Swal.showValidationMessage('ไฟล์ PDF ต้องไม่เกิน 2 MB');
+          data = await readAsDataUrl(file);
+        } else if (/^image\//.test(file.type)) data = await shrinkImage(file);
+        else return Swal.showValidationMessage('รองรับเฉพาะรูปภาพหรือ PDF');
+        const res = await api('submitPaymentSlip', inv.invNo, data, val('sl-note'));
+        if (!res || !res.success) return Swal.showValidationMessage((res && res.message) || 'ส่งไม่สำเร็จ');
+        return res;
+      } catch (e) { return Swal.showValidationMessage(e.message); }
+    },
+  });
+  if (!r.isConfirmed) return;
+  notify(r.value.message, 'success');
+  renderSupport();
+}
+async function viewSlip(fn, id) {
+  loading('กำลังเปิดหลักฐาน...');
+  let s;
+  try { s = await api(fn, id); } catch (e) { return fail(e); }
+  if (!s) return Swal.fire({ icon: 'error', title: 'ไม่พบไฟล์' });
+  const blob = await (await fetch(s.data)).blob(), url = URL.createObjectURL(blob);
+  const isPdf = /pdf/.test(s.mime);
+  Swal.fire({ title: `หลักฐานการชำระ ${s.invNo}`, width: 640,
+    html: `<div class="swal-left"><p class="small muted">ส่งโดย ${esc(s.user)} · ${fmtTs(s.ts)}${s.note ? `<br>${esc(s.note)}` : ''}</p>
+      ${isPdf ? `<a class="btn btn-primary" href="${url}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> เปิดไฟล์ PDF</a>` : `<img src="${url}" alt="" class="slip-img">`}
+      <p style="margin-top:10px"><a href="${url}" download="${esc(s.invNo)}-slip.${isPdf ? 'pdf' : 'jpg'}" class="small"><i class="bi bi-download"></i> ดาวน์โหลด</a></p></div>`,
+    confirmButtonText: 'ปิด', willClose: () => setTimeout(() => URL.revokeObjectURL(url), 60000) });
 }
 
 // ---------------------------------------------------------------- 10) เมนูผู้ขายระบบ (Vendor console)
@@ -1038,13 +1111,20 @@ async function editTenant(t, preset = {}) {
   if (preset.leadId) await api('vendorUpdateLead', preset.leadId, 'converted', `สร้างร้าน ${r.value.code || ''}`).catch(() => {});
   drawVendor();
 }
+async function vDel(kind, id, label) {
+  const c = await Swal.fire({ icon: 'warning', title: `ลบ${label}?`, text: 'ลบแล้วกู้คืนไม่ได้', showCancelButton: true, confirmButtonText: 'ลบ', cancelButtonText: 'ยกเลิก', confirmButtonColor: '#a53c33' });
+  if (c.isConfirmed) try { okMsg(await api('vendorDeleteRecord', kind, id)) && drawVendor(); } catch (e) { fail(e); }
+}
+const bindDel = el => $$('[data-vdel]', el).forEach(b => b.onclick = () => vDel(b.dataset.vdel, b.dataset.id, b.dataset.lb || ''));
+const delBtn = (kind, id, lb) => `<button class="btn btn-ghost btn-sm btn-icon" data-vdel="${kind}" data-id="${esc(id)}" data-lb="${esc(lb)}" title="ลบ"><i class="bi bi-trash3"></i></button>`;
 function vPlans(el) {
   el.innerHTML = `<div class="list-head"><span class="muted">ราคาและฟีเจอร์ที่แสดงบนหน้าขายระบบ</span><button class="btn btn-primary btn-sm" id="vp-new"><i class="bi bi-plus-lg"></i> เพิ่มแพ็กเกจ</button></div>
     <div class="plan-grid">${VD.plans.map(p => `<div class="card plan ${p.active ? '' : 'off'}"><div class="list-head"><h3>${esc(p.name)}</h3>${p.active ? '' : '<span class="pill">ซ่อน</span>'}</div>
       <div class="plan-price">${baht(p.priceMonth)}<small>/เดือน</small></div><div class="muted small">หรือ ${baht(p.priceYear)}/ปี</div><p class="small">${esc(p.description)}</p>
       <ul class="plan-feat"><li><i class="bi bi-people"></i> ผู้ใช้ ${p.maxUsers || 'ไม่จำกัด'}</li><li><i class="bi bi-buildings"></i> คลัง ${p.maxWarehouses || 'ไม่จำกัด'}</li>
         ${Object.entries(FEAT_TH).map(([k, t]) => `<li class="${p.features.includes(k) ? '' : 'no'}"><i class="bi bi-${p.features.includes(k) ? 'check2' : 'x'}"></i> ${t}</li>`).join('')}</ul>
-      <button class="btn btn-ghost btn-sm btn-block" data-plan="${esc(p.code)}"><i class="bi bi-pencil"></i> แก้ไข</button></div>`).join('')}</div>`;
+      <button class="btn btn-ghost btn-sm btn-block" data-plan="${esc(p.code)}"><i class="bi bi-pencil"></i> แก้ไข</button>${delBtn('plan', p.code, 'แพ็กเกจ ' + p.name)}</div>`).join('')}</div>`;
+  bindDel(el);
   $('#vp-new').onclick = () => editPlan({ active: true, features: ['cost'] }, true);
   $$('[data-plan]', el).forEach(b => b.onclick = () => editPlan(VD.plans.find(p => p.code === b.dataset.plan)));
 }
@@ -1071,12 +1151,13 @@ async function vInvoices(el) {
   const inv = await api('vendorGetInvoices'), T = VD.dash.tenants, name = c => (T.find(t => t.code === c) || {}).name || c;
   el.innerHTML = `<div class="list-head"><span class="muted">ค้างชำระ ${baht(inv.filter(i => i.status === 'unpaid').reduce((s, i) => s + i.amount, 0))}</span><button class="btn btn-primary btn-sm" id="vi-new"><i class="bi bi-plus-lg"></i> ออกใบแจ้งหนี้</button></div>
     <div class="card p0">${table([['เลขที่'], ['ร้าน'], ['รายการ'], ['ออก'], ['ครบกำหนด'], ['จำนวนเงิน', 'num'], ['สถานะ'], ['']],
-      inv.map(i => `<tr><td class="mono">${esc(i.invNo)}</td><td>${esc(name(i.tenant))}</td><td>${esc(i.description)}${i.extendMonths ? `<br><small class="muted">ต่ออายุ ${i.extendMonths} เดือนเมื่อชำระ</small>` : ''}</td>
+      inv.map(i => `<tr><td class="mono">${esc(i.invNo)}</td><td>${esc(name(i.tenant))}</td><td>${esc(i.description)}${i.extendMonths ? `<br><small class="muted">ต่ออายุ ${i.extendMonths} เดือนเมื่อชำระ</small>` : ''}${slipChips(i)}</td>
         <td>${fmtDate(i.issueDate)}</td><td class="${i.status === 'unpaid' && i.dueDate < isoDate() ? 'neg' : ''}">${fmtDate(i.dueDate)}</td><td class="num strong">${baht(i.amount)}</td>
-        <td>${i.status === 'paid' ? `<span class="badge pst-ok">ชำระแล้ว ${fmtDate(i.paidAt)}</span>` : i.status === 'void' ? '<span class="badge pst-muted">ยกเลิก</span>' : '<span class="badge pst-warn">รอชำระ</span>'}</td>
+        <td>${invBadge(i)}</td>
         <td class="nowrap">${i.status === 'unpaid' ? `<button class="btn btn-primary btn-sm" data-pay="${esc(i.invNo)}">ชำระแล้ว</button> <button class="btn btn-ghost btn-sm btn-icon" data-void="${esc(i.invNo)}" title="ยกเลิก"><i class="bi bi-x-lg"></i></button>` : ''}
-          <button class="btn btn-ghost btn-sm btn-icon" data-pdf="${esc(i.invNo)}" title="พิมพ์"><i class="bi bi-printer"></i></button></td></tr>`), 'ยังไม่มีใบแจ้งหนี้')}</div>`;
+          <button class="btn btn-ghost btn-sm btn-icon" data-pdf="${esc(i.invNo)}" title="พิมพ์"><i class="bi bi-printer"></i></button>${i.status !== 'paid' ? delBtn('invoice', i.invNo, 'ใบแจ้งหนี้ ' + i.invNo) : ''}</td></tr>`), 'ยังไม่มีใบแจ้งหนี้')}</div>`;
   $('#vi-new').onclick = () => newInvoice();
+  bindSlipViews(el, 'vendorGetSlip'); bindDel(el);
   const setSt = async (no, st) => { try { okMsg(await api('vendorSetInvoiceStatus', no, st)) && drawVendor(); } catch (e) { fail(e); } };
   $$('[data-pay]', el).forEach(b => b.onclick = async () => { const c = await Swal.fire({ title: `ยืนยันรับชำระ ${b.dataset.pay}?`, showCancelButton: true, confirmButtonText: 'ยืนยัน', cancelButtonText: 'ยกเลิก' }); if (c.isConfirmed) setSt(b.dataset.pay, 'paid'); });
   $$('[data-void]', el).forEach(b => b.onclick = async () => { const c = await Swal.fire({ icon: 'warning', title: `ยกเลิก ${b.dataset.void}?`, showCancelButton: true, confirmButtonText: 'ยกเลิกใบแจ้งหนี้', cancelButtonText: 'ไม่' }); if (c.isConfirmed) setSt(b.dataset.void, 'void'); });
@@ -1143,8 +1224,9 @@ async function vTickets(el) {
   el.innerHTML = `<div class="ticket-list">${list.length ? list.map(k => `<div class="card ticket"><div class="list-head"><div><b>${esc(k.subject)}</b><br><small class="muted">${esc(k.tenantName)} · ${esc(k.user)} · ${fmtTs(k.ts)}</small></div>
       <span class="badge pst-${k.status === 'closed' ? 'muted' : k.status === 'answered' ? 'ok' : 'warn'}">${k.status === 'closed' ? 'ปิดแล้ว' : k.status === 'answered' ? 'ตอบแล้ว' : 'รอตอบ'}</span></div>
       <p>${esc(k.body)}</p>${k.reply ? `<div class="reply"><i class="bi bi-reply"></i> ${esc(k.reply)}</div>` : ''}
-      <div class="row-gap" style="justify-content:flex-end"><button class="btn btn-ghost btn-sm" data-close="${k.id}">ปิดเรื่อง</button><button class="btn btn-primary btn-sm" data-reply="${k.id}"><i class="bi bi-reply"></i> ตอบกลับ</button></div></div>`).join('')
+      <div class="row-gap" style="justify-content:flex-end"><button class="btn btn-ghost btn-sm" data-close="${k.id}">ปิดเรื่อง</button><button class="btn btn-primary btn-sm" data-reply="${k.id}"><i class="bi bi-reply"></i> ตอบกลับ</button>${delBtn('ticket', k.id, 'เรื่องนี้')}</div></div>`).join('')
     : empty('ยังไม่มีเรื่องที่ลูกค้าแจ้ง')}</div>`;
+  bindDel(el);
   $$('[data-reply]', el).forEach(b => b.onclick = async () => {
     const k = list.find(x => x.id === b.dataset.reply);
     const r = await Swal.fire({ title: `ตอบ: ${k.subject}`, input: 'textarea', inputValue: k.reply, showCancelButton: true, confirmButtonText: 'ส่งคำตอบ', cancelButtonText: 'ยกเลิก' });
@@ -1160,7 +1242,8 @@ async function vLeads(el) {
     list.map(l => `<tr><td class="nowrap">${fmtTs(l.ts)}</td><td class="strong">${esc(l.name)}</td><td>${esc(l.business || '-')}</td>
       <td class="nowrap">${l.phone ? `<a href="tel:${esc(l.phone)}">${esc(l.phone)}</a><br>` : ''}${l.email ? `<a href="mailto:${esc(l.email)}">${esc(l.email)}</a>` : ''}</td><td>${esc(l.plan || '-')}</td>
       <td class="small">${esc(l.message || '')}${l.note ? `<br><em class="muted">${esc(l.note)}</em>` : ''}</td><td><span class="badge pst-${(LS[l.status] || ['', 'muted'])[1]}">${(LS[l.status] || [l.status])[0]}</span></td>
-      <td class="nowrap"><button class="btn btn-ghost btn-sm" data-ls="${l.id}">สถานะ</button>${l.status !== 'converted' ? ` <button class="btn btn-primary btn-sm" data-conv="${l.id}">สร้างร้าน</button>` : ''}</td></tr>`), 'ยังไม่มีผู้สนใจ — แชร์หน้าขายระบบเพื่อรับรายชื่อ')}</div>`;
+      <td class="nowrap"><button class="btn btn-ghost btn-sm" data-ls="${l.id}">สถานะ</button>${l.status !== 'converted' ? ` <button class="btn btn-primary btn-sm" data-conv="${l.id}">สร้างร้าน</button>` : ''} ${delBtn('lead', l.id, 'ผู้สนใจ ' + l.name)}</td></tr>`), 'ยังไม่มีผู้สนใจ — แชร์หน้าขายระบบเพื่อรับรายชื่อ')}</div>`;
+  bindDel(el);
   $$('[data-ls]', el).forEach(b => b.onclick = async () => {
     const l = list.find(x => x.id === b.dataset.ls);
     const r = await Swal.fire({ title: l.name, html: `<div class="swal-left form-grid"><label class="field"><span>สถานะ</span><select class="select" id="ld-s">${Object.entries(LS).map(([v, [t]]) => `<option value="${v}" ${v === l.status ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
