@@ -564,6 +564,8 @@ async function editSupplier(s) {
   });
   if (r.isConfirmed) { notify(r.value.message); loadPurchase(); }
 }
+const nameKey = s => String(s || '').trim().toLowerCase();
+const barcodeByName = n => (S.products.find(p => nameKey(p.name) === nameKey(n)) || {}).barcode || '';
 function poFromReorder() {
   const list = reorderList();
   if (!list.length) return notify('ไม่มีสินค้าที่ต่ำกว่าจุดสั่งซื้อ', 'info');
@@ -580,21 +582,21 @@ async function editPo(po = {}) {
       <label class="field"><span>กำหนดรับของ</span><input type="date" class="input" id="pe-exp" value="${esc(po.expectedDate || '')}"></label>
       <label class="field"><span>หมายเหตุ</span><input class="input" id="pe-note" value="${esc(po.note || '')}"></label></div>
     <div class="card p0" style="margin-top:14px"><div class="card-head pad"><h3>รายการสินค้า</h3>
-      <div class="row-gap"><input class="input input-sm" id="pe-add" list="pe-prods" placeholder="+ พิมพ์ชื่อ/บาร์โค้ดเพื่อเพิ่ม" style="width:240px"><datalist id="pe-prods">${products.map(p => `<option value="${esc(p.barcode)}">${esc(p.name)}</option>`).join('')}</datalist></div></div>
+      <div class="row-gap"><input class="input input-sm" id="pe-add" list="pe-prods" placeholder="+ พิมพ์ชื่อสินค้าเพื่อเพิ่ม" style="width:240px"><datalist id="pe-prods">${[...new Set(products.map(p => String(p.name).trim()))].map(n => `<option value="${esc(n)}">`).join('')}</datalist></div></div>
       <div id="pe-lines"></div></div>
     <div class="form-error" id="pe-err"></div>
     <div class="row-gap" style="margin-top:14px;justify-content:flex-end">
       <button class="btn btn-ghost" id="pe-save"><i class="bi bi-save"></i> บันทึกฉบับร่าง</button>
       <button class="btn btn-primary" id="pe-submit"><i class="bi bi-send"></i> ${can('Admin') ? 'บันทึกและอนุมัติ' : 'บันทึกและส่งขออนุมัติ'}</button></div>`);
-  const supCost = async bc => { try { const d = await api('getProductDetails', bc); return d.lastCost || d.defaultCost || ''; } catch (e) { return ''; } };
+  const supCost = async bc => { if (!bc) return ''; try { const d = await api('getProductDetails', bc); return d.lastCost || d.defaultCost || ''; } catch (e) { return ''; } };
   const draw = () => {
     const tot = lines.reduce((s, l) => s + num(l.qty) * num(l.unitCost), 0);
     $('#pe-lines').innerHTML = lines.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>สินค้า</th><th class="num">จำนวน</th><th class="num">ราคา/หน่วย</th><th class="num">รวม</th><th></th></tr></thead><tbody>
-      ${lines.map((l, i) => `<tr><td class="prod-cell"><strong>${esc(l.name)}</strong><small class="mono">${esc(l.barcode)}</small></td>
+      ${lines.map((l, i) => `<tr><td class="prod-cell"><strong>${esc(l.name)}</strong></td>
         <td class="num"><input class="input input-sm" type="number" min="0" step="any" data-q="${i}" value="${esc(l.qty)}" style="width:90px"></td>
         <td class="num"><input class="input input-sm" type="number" min="0" step="any" data-c="${i}" value="${esc(l.unitCost)}" style="width:110px"></td>
         <td class="num strong" data-t="${i}">${baht(num(l.qty) * num(l.unitCost))}</td><td><button class="btn btn-ghost btn-sm btn-icon" data-rm="${i}"><i class="bi bi-x-lg"></i></button></td></tr>`).join('')}
-      <tr><td colspan="3" class="num"><b>รวม ${lines.length} รายการ</b></td><td class="num"><b id="pe-total">${baht(tot)}</b></td><td></td></tr></tbody></table></div>` : empty('ยังไม่มีรายการ — พิมพ์ชื่อหรือบาร์โค้ดในช่องด้านบน', 'cart-plus');
+      <tr><td colspan="3" class="num"><b>รวม ${lines.length} รายการ</b></td><td class="num"><b id="pe-total">${baht(tot)}</b></td><td></td></tr></tbody></table></div>` : empty('ยังไม่มีรายการ — พิมพ์ชื่อสินค้าในช่องด้านบน', 'cart-plus');
     const upd = () => { $$('[data-t]').forEach(td => { const l = lines[+td.dataset.t]; td.textContent = baht(num(l.qty) * num(l.unitCost)); }); const t = $('#pe-total'); if (t) t.textContent = baht(lines.reduce((s, l) => s + num(l.qty) * num(l.unitCost), 0)); };
     $$('[data-q]').forEach(i => i.oninput = () => { lines[+i.dataset.q].qty = i.value; upd(); });
     $$('[data-c]').forEach(i => i.oninput = () => { lines[+i.dataset.c].unitCost = i.value; upd(); });
@@ -604,7 +606,7 @@ async function editPo(po = {}) {
     const q = e.target.value.trim(); e.target.value = '';
     const p = products.find(x => x.barcode === q) || products.find(x => x.name.toLowerCase() === q.toLowerCase()) || products.find(x => x.name.toLowerCase().includes(q.toLowerCase()));
     if (!p) return notify('ไม่พบสินค้านี้ — เพิ่มสินค้าใหม่ได้จากหน้ารับเข้า', 'warning');
-    if (lines.some(l => l.barcode === p.barcode)) return notify('มีสินค้านี้ในรายการแล้ว', 'info');
+    if (lines.some(l => nameKey(l.name) === nameKey(p.name))) return notify('มีสินค้านี้ในรายการแล้ว', 'info');
     lines.push({ barcode: p.barcode, name: p.name, qty: 1, unitCost: await supCost(p.barcode) }); draw();
   });
   // เติมราคาล่าสุดให้รายการที่ยังไม่มีราคา (เช่น สร้างจากรายการต้องสั่งซื้อ)
@@ -653,7 +655,7 @@ async function openPo(poNo) {
       <div><span>ยอดรวม</span><b>${p.total === null ? '-' : baht(p.total)}</b></div>${p.approvedBy ? `<div><span>${p.status === 'Rejected' ? 'ตีกลับโดย' : 'อนุมัติโดย'}</span><b>${esc(p.approvedBy)}</b></div>` : ''}</div>
     ${p.note ? `<p class="hint"><i class="bi bi-chat-left-text"></i> ${esc(p.note)}</p>` : ''}
     <div class="card p0">${table([['สินค้า'], ['สั่ง', 'num'], ['รับแล้ว', 'num'], ['ราคา/หน่วย', 'num'], ['รวม', 'num']],
-      p.items.map(i => `<tr><td class="prod-cell"><strong>${esc(i.name)}</strong><small class="mono">${esc(i.barcode)}</small></td><td class="num">${fmt(i.qty)}</td>
+      p.items.map(i => `<tr><td class="prod-cell"><strong>${esc(i.name)}</strong></td><td class="num">${fmt(i.qty)}</td>
         <td class="num ${i.received >= i.qty ? 'ok-t' : i.received ? 'warn-t' : ''}">${fmt(i.received)}</td><td class="num">${i.unitCost === null ? '-' : baht(i.unitCost)}</td><td class="num strong">${i.unitCost === null ? '-' : baht(i.qty * i.unitCost)}</td></tr>`))}</div>
     ${p.receipts.length ? `<div class="card p0"><div class="card-head pad"><h3>การรับของ</h3></div>${table([['เอกสาร'], ['วันที่'], ['จำนวน', 'num']],
       p.receipts.map(r => `<tr class="clickable" data-doc="${esc(r.docNo)}"><td class="mono">${esc(r.docNo)}</td><td>${fmtDate(r.date)}</td><td class="num">${fmt(r.qty)}</td></tr>`))}</div>` : ''}
@@ -695,7 +697,9 @@ async function receivePo(p) {
         const q = num($(`[data-qty="${n}"]`).value); if (!(q > 0)) continue;
         const lot = $(`[data-lot="${n}"]`).value.trim(), exp = $(`[data-exp="${n}"]`).value, cost = $(`[data-cost="${n}"]`).value;
         if (!lot || !exp) return Swal.showValidationMessage(`${lines[n].name}: กรุณากรอก Lot และวันหมดอายุ`);
-        items.push({ poItemId: lines[n].id, barcode: lines[n].barcode, productName: lines[n].name, lotNo: lot, expDate: exp, qty: q, warehouse: wh, category: catOf(lines[n].barcode), ...(cost !== '' ? { unitCost: num(cost) } : {}) });
+        const bc = lines[n].barcode || barcodeByName(lines[n].name);
+        if (!bc) return Swal.showValidationMessage(`ไม่พบสินค้าชื่อ "${lines[n].name}" ในระบบ — ตรวจชื่อสินค้าให้ตรงกับที่มีอยู่`);
+        items.push({ poItemId: lines[n].id, barcode: bc, productName: lines[n].name, lotNo: lot, expDate: exp, qty: q, warehouse: wh, category: catOf(bc), ...(cost !== '' ? { unitCost: num(cost) } : {}) });
       }
       if (!items.length) return Swal.showValidationMessage('ยังไม่มีรายการที่รับ');
       try { const res = await api('saveBatch', { type: 'IN', date: val('rv-date'), poNo: p.poNo, supplier: p.supplier, note: `รับของตาม ${p.poNo}`, items }); if (!res.success) return Swal.showValidationMessage(res.message); return res; }
@@ -714,10 +718,10 @@ function printPo(p) {
       <div style="flex:1;border:1px solid #e6e0d5;border-radius:6px;padding:8px 10px"><b>ผู้สั่งซื้อ</b><br>${esc(co.name || '-')}<br>${esc(co.address || '')}${co.taxId ? `<br>เลขผู้เสียภาษี ${esc(co.taxId)}` : ''}${co.phone ? `<br>โทร ${esc(co.phone)}` : ''}</div>
       <div style="flex:1;border:1px solid #e6e0d5;border-radius:6px;padding:8px 10px"><b>ผู้จำหน่าย</b><br>${esc(s.name || '-')}<br>${esc(s.address || '')}${s.taxId ? `<br>เลขผู้เสียภาษี ${esc(s.taxId)}` : ''}${s.phone ? `<br>โทร ${esc(s.phone)}` : ''}${s.contact ? `<br>ผู้ติดต่อ ${esc(s.contact)}` : ''}</div>
       <div style="width:170px;border:1px solid #e6e0d5;border-radius:6px;padding:8px 10px"><b>วันที่</b> ${fmtDate(p.date)}<br><b>กำหนดส่ง</b> ${p.expectedDate ? fmtDate(p.expectedDate) : '-'}<br><b>สถานะ</b> ${(PO_ST[p.status] || [p.status])[0]}</div></div>
-    <table style="width:100%;border-collapse:collapse"><thead><tr>${['#', 'บาร์โค้ด', 'รายการ', 'จำนวน', 'ราคา/หน่วย', 'จำนวนเงิน'].map((c, i) => `<th style="${cell};background:#ece4d6;text-align:${i >= 3 ? 'right' : 'left'}">${c}</th>`).join('')}</tr></thead><tbody>
-      ${p.items.map((i, n) => `<tr><td style="${cell}">${n + 1}</td><td style="${cell}">${esc(i.barcode)}</td><td style="${cell}"><b>${esc(i.name)}</b></td><td style="${cell};text-align:right">${fmt(i.qty)}</td>
+    <table style="width:100%;border-collapse:collapse"><thead><tr>${['#', 'รายการ', 'จำนวน', 'ราคา/หน่วย', 'จำนวนเงิน'].map((c, i) => `<th style="${cell};background:#ece4d6;text-align:${i >= 2 ? 'right' : 'left'}">${c}</th>`).join('')}</tr></thead><tbody>
+      ${p.items.map((i, n) => `<tr><td style="${cell}">${n + 1}</td><td style="${cell}"><b>${esc(i.name)}</b></td><td style="${cell};text-align:right">${fmt(i.qty)}</td>
         <td style="${cell};text-align:right">${i.unitCost === null ? '-' : fmt(i.unitCost)}</td><td style="${cell};text-align:right">${i.unitCost === null ? '-' : fmt(i.qty * i.unitCost)}</td></tr>`).join('')}
-      <tr><td colspan="5" style="${cell};text-align:right;background:#faf8f4"><b>รวมทั้งสิ้น</b></td><td style="${cell};text-align:right;background:#faf8f4"><b>${p.total === null ? '-' : fmt(p.total)}</b></td></tr></tbody></table>
+      <tr><td colspan="4" style="${cell};text-align:right;background:#faf8f4"><b>รวมทั้งสิ้น</b></td><td style="${cell};text-align:right;background:#faf8f4"><b>${p.total === null ? '-' : fmt(p.total)}</b></td></tr></tbody></table>
     ${p.note ? `<div style="font-size:11px;margin-top:10px"><b>หมายเหตุ:</b> ${esc(p.note)}</div>` : ''}
     <div style="display:flex;justify-content:space-around;margin-top:60px;font-size:11px;text-align:center">
       ${['ผู้จัดทำ', 'ผู้อนุมัติ', 'ผู้รับใบสั่งซื้อ (ผู้จำหน่าย)'].map(x => `<div><div style="border-bottom:1px dotted #464b53;width:170px;height:28px"></div><div style="margin-top:6px">${x}</div><div style="color:#858a92;margin-top:2px">วันที่ ____/____/______</div></div>`).join('')}</div>`;
