@@ -226,6 +226,7 @@ async function refreshApprovalCount() {
 }
 const NAV = [
   // [หน้า, ไอคอน, ชื่อ, สิทธิ์, ฟีเจอร์, วางต่อจาก(selector), กลุ่มใหม่]
+  ['products', 'tags', 'รายการสินค้า', 'Viewer', null, '[data-page="inventory"]'],
   ['transfer', 'arrow-left-right', 'โอนย้ายคลัง', 'Staff', 'transfer', '[data-page="count"]'],
   ['purchase', 'truck', 'จัดซื้อ / ผู้จำหน่าย', 'Viewer', 'po', null, 'จัดซื้อและต้นทุน'],
   ['cost', 'cash-coin', 'ต้นทุน & มูลค่าสต็อก', 'Viewer', 'cost'],
@@ -798,6 +799,94 @@ async function saveTransferNow() {
 }
 
 // ---------------------------------------------------------------- 6) คำขออนุมัติ
+// ---------------------------------------------------------------- รายการสินค้า (นับตามชื่อ) + แก้ชื่อ/รวมชื่อที่พิมพ์ผิด
+addPage('products', 'รายการสินค้า', 'สินค้าทั้งหมด — ชื่อเดียวกันนับเป็น 1 รายการ (รวมทุกบาร์โค้ด/ทุก Lot) · แก้ชื่อที่พิมพ์ผิดได้', renderProducts);
+const PL = { q: '', dupOnly: false };
+const normName = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+function lev(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function productGroups() {
+  const G = new Map();
+  const g = n => { const k = normName(n); if (!G.has(k)) G.set(k, { key: k, name: String(n).trim(), names: new Set(), codes: new Map(), qty: 0, lots: 0, cats: new Set() }); return G.get(k); };
+  for (const p of S.products) { const x = g(p.name); x.names.add(p.name); if (!x.codes.has(p.barcode)) x.codes.set(p.barcode, 0); }
+  for (const i of [...S.inventory, ...(S.depleted || [])]) {
+    const x = g(i.name); x.names.add(i.name); x.codes.set(i.barcode, (x.codes.get(i.barcode) || 0) + (i.qty > 0 ? i.qty : 0));
+    if (i.qty > 0) { x.qty += i.qty; x.lots++; } if (i.category) x.cats.add(i.category);
+  }
+  const rp = new Map((S.reorderPoints || []).map(r => [normName(r.name), r.reorderPoint]));
+  const list = [...G.values()].map(x => ({ ...x, qty: Math.round(x.qty * 100) / 100, rop: rp.get(x.key) || 0, codes: [...x.codes].map(([barcode, qty]) => ({ barcode, qty: Math.round(qty * 100) / 100 })) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'th'));
+  // ชื่อคล้ายกัน (น่าจะพิมพ์ผิด): ต่างกันไม่เกิน 2 ตัวอักษร หรือเหมือนกันเมื่อตัดช่องว่าง/เครื่องหมายออก
+  const strip = s => s.replace(/[^\p{L}\p{N}]/gu, '');
+  for (const a of list) a.similar = list.filter(b => b !== a && (strip(a.key) === strip(b.key) || (a.key.length >= 5 && lev(a.key, b.key) <= 2))).map(b => b.name);
+  return list;
+}
+function renderProducts({ changed }) {
+  const el = pageEl('products');
+  if (changed || !$('#pl-body')) {
+    el.innerHTML = `<div class="list-head"><input class="input" id="pl-q" placeholder="ค้นหาชื่อสินค้า / บาร์โค้ด" value="${esc(PL.q)}" style="max-width:320px">
+      <label class="check"><input type="checkbox" id="pl-dup" ${PL.dupOnly ? 'checked' : ''}> แสดงเฉพาะชื่อที่คล้ายกัน (อาจพิมพ์ผิด)</label></div><div id="pl-sum" class="muted small" style="margin-bottom:8px"></div><div class="card p0" id="pl-body"></div>`;
+    $('#pl-q').addEventListener('input', debounce(() => { PL.q = val('pl-q'); drawProducts(); }, 150));
+    $('#pl-dup').onchange = e => { PL.dupOnly = e.target.checked; drawProducts(); };
+  }
+  drawProducts();
+}
+function drawProducts() {
+  const all = productGroups(), q = normName(PL.q);
+  const rows = all.filter(x => (!PL.dupOnly || x.similar.length) && (!q || x.key.includes(q) || x.codes.some(c => c.barcode.toLowerCase().includes(q))));
+  const dups = all.filter(x => x.similar.length).length;
+  $('#pl-sum').innerHTML = `${all.length} รายการ (ตามชื่อ) · ${S.products.length} บาร์โค้ด${dups ? ` · <span class="warn-t"><i class="bi bi-exclamation-triangle"></i> ${dups} ชื่อที่คล้ายกัน อาจเป็นสินค้าเดียวกัน</span>` : ''}`;
+  $('#pl-body').innerHTML = table([['ชื่อสินค้า'], ['หมวด'], ['บาร์โค้ด', 'num'], ['Lot ที่มีของ', 'num'], ['คงเหลือรวม', 'num'], ['จุดสั่งซื้อ', 'num'], ['']],
+    rows.map(x => `<tr><td class="prod-cell"><strong>${esc(x.name)}</strong>${x.names.size > 1 ? `<small class="muted">สะกดต่างกัน ${x.names.size} แบบ: ${[...x.names].map(esc).join(' / ')}</small>` : ''}
+        ${x.similar.length ? `<small class="warn-t"><i class="bi bi-exclamation-triangle"></i> คล้ายกับ: ${x.similar.map(esc).join(', ')}</small>` : ''}</td>
+      <td>${esc([...x.cats].join(', ') || '-')}</td><td class="num"><button class="link" data-codes="${esc(x.key)}">${x.codes.length}</button></td><td class="num">${x.lots}</td>
+      <td class="num strong">${fmt(x.qty)}</td><td class="num">${x.rop ? fmt(x.rop) : '-'}</td>
+      <td class="nowrap">${can('Admin') ? `<button class="btn btn-ghost btn-sm" data-ren="${esc(x.key)}"><i class="bi bi-pencil"></i> แก้ชื่อ</button>` : ''}</td></tr>`), 'ไม่พบสินค้า');
+  const find = k => rows.find(x => x.key === k);
+  $$('[data-codes]', $('#pl-body')).forEach(b => b.onclick = async () => {
+    const x = find(b.dataset.codes);
+    const c = await Swal.fire({ title: x.name, input: 'select', inputLabel: 'บาร์โค้ดของสินค้านี้ — เลือกเพื่อดู Stock Card',
+      inputOptions: Object.fromEntries(x.codes.map(c => [c.barcode, `${c.barcode} (คงเหลือ ${fmt(c.qty)})`])), showCancelButton: true, confirmButtonText: 'ดู Stock Card', cancelButtonText: 'ปิด' });
+    if (c.isConfirmed && c.value) openStockCard(c.value);
+  });
+  $$('[data-ren]', $('#pl-body')).forEach(b => b.onclick = () => renameProduct(find(b.dataset.ren), all));
+}
+async function renameProduct(x, all) {
+  if (!x) return;
+  const others = all.filter(o => o !== x).map(o => o.name);
+  const r = await Swal.fire({
+    title: 'แก้ชื่อสินค้า', width: 560,
+    html: `<div class="swal-left form-grid"><p class="muted small" style="margin:0">ชื่อปัจจุบัน: <b>${esc(x.name)}</b> · ${x.codes.length} บาร์โค้ด</p>
+      <label class="field"><span>ชื่อใหม่</span><input class="input" id="rn-name" list="rn-names" value="${esc(x.similar[0] || x.name)}"><datalist id="rn-names">${others.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+        <small class="muted">ถ้าพิมพ์ชื่อที่มีอยู่แล้ว ระบบจะรวมเป็นสินค้าเดียวกัน</small></label>
+      ${x.codes.length > 1 ? `<label class="field"><span>เปลี่ยนชื่อให้</span><select class="select" id="rn-bc"><option value="">ทุกบาร์โค้ด (${x.codes.length})</option>${x.codes.map(c => `<option value="${esc(c.barcode)}">เฉพาะ ${esc(c.barcode)}</option>`).join('')}</select></label>` : ''}
+      <p class="hint small" style="margin:0"><i class="bi bi-info-circle"></i> ชื่อในเอกสารรับ/เบิก ใบสั่งซื้อ การตรวจนับ และจุดสั่งซื้อจะเปลี่ยนตามทั้งหมด</p></div>`,
+    showCancelButton: true, confirmButtonText: 'บันทึก', cancelButtonText: 'ยกเลิก',
+    preConfirm: () => { const n = val('rn-name').trim(); if (!n) return Swal.showValidationMessage('กรุณากรอกชื่อ'); return { name: n, bc: $('#rn-bc') ? val('rn-bc') : '' }; },
+  });
+  if (!r.isConfirmed) return;
+  const target = all.find(o => o !== x && normName(o.name) === normName(r.value.name));
+  if (target) {
+    const c = await Swal.fire({ icon: 'question', title: 'รวมสินค้า?', html: `<b>${esc(x.name)}</b> จะถูกรวมเข้ากับ <b>${esc(target.name)}</b><br>คงเหลือรวมหลังรวม ${fmt(x.qty + target.qty)}`,
+      showCancelButton: true, confirmButtonText: 'รวมเป็นสินค้าเดียวกัน', cancelButtonText: 'ยกเลิก' });
+    if (!c.isConfirmed) return;
+  }
+  loading('กำลังบันทึก...');
+  try {
+    const res = await api('renameProduct', x.name, r.value.name, r.value.bc);
+    Swal.close();
+    if (okMsg(res)) { await loadAll(); renderProducts({ changed: false }); }
+  } catch (e) { fail(e); }
+}
+
 addPage('approvals', 'คำขออนุมัติ', 'การเบิกที่มีมูลค่าเกินวงเงิน และใบสั่งซื้อที่รออนุมัติ', renderApprovals, 'Staff');
 const AP_ST = { pending: ['รออนุมัติ', 'warn'], approved: ['อนุมัติแล้ว', 'ok'], rejected: ['ไม่อนุมัติ', 'crit'], cancelled: ['ยกเลิก', 'muted'], processing: ['กำลังดำเนินการ', 'blue'] };
 async function renderApprovals() {
