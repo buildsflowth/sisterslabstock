@@ -139,6 +139,7 @@ function reorderList() {
   for (const p of S.products) addCode(key(p.name), p.barcode, 0);
   for (const i of S.inventory) { const n = key(i.name); totals.set(n, (totals.get(n) || 0) + i.qty); if (i.qty > 0) lots.set(n, (lots.get(n) || 0) + 1); addCode(n, i.barcode, i.qty); }
   return S.reorderPoints
+    .filter(r => codes.has(key(r.name)))   // ข้ามจุดสั่งซื้อที่ไม่มีสินค้าชื่อนั้นแล้ว (เช่น ชื่อเก่าที่ถูกแก้ไป)
     .map(r => { const n = key(r.name), bcs = [...(codes.get(n) || new Map())].map(([barcode, qty]) => ({ barcode, qty: Math.round(qty * 100) / 100 }));
       return { ...r, barcodes: bcs, barcode: (bcs[0] || {}).barcode || '', lots: lots.get(n) || 0, qty: Math.round((totals.get(n) || 0) * 100) / 100 }; })
     .filter(r => r.qty <= r.reorderPoint)
