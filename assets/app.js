@@ -1629,59 +1629,85 @@ async function renderSettings({ changed }) {
     try { ST.raw = await api('getSettingsData'); computeSettings(); } catch (e) { fail(e); }
   }
 }
+// คำนวณจุดสั่งซื้ออัตโนมัติ (รวมตามชื่อสินค้า)
+//   ใช้ต่อวัน = ยอดเบิกใช้จริง ÷ จำนวนวันในช่วง (นับวันที่ไม่มีการเบิกด้วย; สินค้าใหม่นับตั้งแต่วันแรกที่มีในระบบ)
+//   Minimum = ใช้ต่อวัน × Lead Time · Safety = Z × SD(การใช้รายวัน) × √Lead Time · ROP = Minimum + Safety
+//   Lead Time: ที่กรอกเอง (บันทึกไว้) → ประวัติใบสั่งซื้อจริง → ระยะส่งของของผู้จำหน่ายหลัก → 7 วัน
 function computeSettings() {
-  const days = +$('#st-period').value, cutoff = addDays(isoDate(), -days);
+  const period = +$('#st-period').value, today = isoDate(), cutoff = addDays(today, -period);
+  const key = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
   const usage = new Map();
   for (const t of ST.raw.transData) {
-    if (t.date < cutoff) continue;
-    const u = usage.get(t.name) || { total: 0, days: new Set() };
-    u.total += t.qty; u.days.add(t.date); usage.set(t.name, u);
+    if (t.date <= cutoff || t.date > today) continue;
+    const k = key(t.name), u = usage.get(k) || { total: 0, byDay: new Map() };
+    u.total += t.qty; u.byDay.set(t.date, (u.byDay.get(t.date) || 0) + t.qty); usage.set(k, u);
   }
+  const first = {}; for (const [n, d] of Object.entries(ST.raw.firstSeen || {})) { const k = key(n); if (!first[k] || d < first[k]) first[k] = d; }
+  const byKey = (obj, n) => { for (const [x, v] of Object.entries(obj || {})) if (key(x) === key(n)) return v; return undefined; };
   const prev = new Map(ST.list.map(s => [s.productName, s]));
-  ST.list = ST.raw.productNames.map(name => {
-    const u = usage.get(name) || { total: 0, days: new Set() };
-    const avg = Math.round(u.total / (u.days.size || 1) * 100) / 100;
-    const saved = ST.raw.settingsMap[name] || {}, p = prev.get(name);
-    const it = { productName: name, totalOut: u.total, activeDays: u.days.size, avgDailyUsage: avg,
-      leadTime: p ? p.leadTime : (saved.leadTime || 7), maxDailyUsage: p ? p.maxDailyUsage : (saved.maxDailyUsage || avg) };
+  const seen = new Set();
+  ST.list = ST.raw.productNames.filter(n => { const k = key(n); if (seen.has(k)) return false; seen.add(k); return true; }).map(name => {
+    const k = key(name), u = usage.get(k) || { total: 0, byDay: new Map() };
+    const since = first[k] && first[k] > cutoff ? Math.max(1, Math.round((Date.parse(today) - Date.parse(first[k])) / 86400000) + 1) : period;
+    const days = Math.min(period, since);
+    const avg = u.total / days;
+    const daily = [...u.byDay.values()], zeros = Math.max(0, days - daily.length);
+    const variance = days > 1 ? (daily.reduce((s, x) => s + (x - avg) ** 2, 0) + zeros * avg * avg) / (days - 1) : 0;
+    const saved = ST.raw.settingsMap[name] || byKey(ST.raw.settingsMap, name) || {}, p = prev.get(name);
+    const po = byKey(ST.raw.leadPo, name), sup = byKey(ST.raw.leadSupplier, name);
+    const auto = po ? [Math.max(1, Math.ceil(po.days)), `ประวัติ PO (${po.n} ครั้ง)`] : sup ? [sup, 'ผู้จำหน่ายหลัก'] : [7, 'ค่าเริ่มต้น'];
+    const it = { productName: name, totalOut: Math.round(u.total * 100) / 100, activeDays: u.byDay.size, periodDays: days,
+      avgDailyUsage: Math.round(avg * 100) / 100, sdDaily: Math.sqrt(variance), peak: Math.max(0, ...daily),
+      // 7 วัน = ค่าเริ่มต้นของระบบเดิม → ถือว่ายังไม่ได้ตั้งเอง ใช้ค่าอัตโนมัติแทน
+      leadTime: p ? p.leadTime : (saved.leadTime && saved.leadTime !== 7 ? saved.leadTime : auto[0]),
+      leadSrc: p ? p.leadSrc : (saved.leadTime && saved.leadTime !== 7 ? 'ตั้งไว้เดิม' : auto[1]), leadAuto: auto,
+      useDaily: p ? p.useDaily : Math.round(avg * 100) / 100, savedRop: saved.reorderPoint || 0 };
     return recalc(it);
   });
   drawSettings();
 }
 function recalc(it) {
-  it.minStock = Math.round(num(it.maxDailyUsage) * num(it.leadTime) * 100) / 100;
-  it.safetyStock = Math.round(it.minStock * 2 * 100) / 100;
-  it.reorderPoint = Math.round((it.minStock + it.safetyStock) * 100) / 100;
+  const z = num(($('#st-sl') || {}).value) || 1.65, L = num(it.leadTime), use = num(it.useDaily);
+  // ไม่มีการเบิกในช่วงนี้ → คงจุดสั่งซื้อเดิมไว้ (ไม่ล้างค่าที่ตั้งไว้)
+  if (!(use > 0) && !(it.totalOut > 0)) { it.minStock = 0; it.safetyStock = 0; it.reorderPoint = it.savedRop; it.noData = true; return it; }
+  it.noData = false;
+  const sd = it.avgDailyUsage > 0 ? it.sdDaily * use / it.avgDailyUsage : 0;   // ปรับ SD ตามสัดส่วนถ้าแก้ "ใช้ต่อวัน" เอง
+  it.minStock = Math.round(use * L * 100) / 100;
+  it.safetyStock = Math.round(z * sd * Math.sqrt(L) * 100) / 100;
+  it.reorderPoint = Math.ceil(it.minStock + it.safetyStock);
+  it.maxDailyUsage = it.peak;
   return it;
 }
 function drawSettings() {
   const L = ST.list;
-  $('#st-usage-table').innerHTML = L.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>#</th><th>สินค้า</th><th class="num">ยอดเบิกรวม</th><th class="num">วันที่มีการเบิก</th><th class="num">เฉลี่ย/วัน</th><th class="num" style="width:170px">ใช้ต่อวัน (ที่ใช้คำนวณ)</th></tr></thead><tbody>
-    ${L.map((s, i) => `<tr><td class="muted">${i + 1}</td><td class="strong">${esc(s.productName)}</td><td class="num">${fmt(s.totalOut)}</td><td class="num">${s.activeDays}</td><td class="num" style="color:var(--blue);font-weight:600">${fmt(s.avgDailyUsage)}</td>
-      <td class="num"><input class="input input-sm right" type="number" min="0" step="any" data-k="maxDailyUsage" data-i="${i}" value="${s.maxDailyUsage}"></td></tr>`).join('')}</tbody></table></div>` : empty('ยังไม่มีสินค้า');
+  $('#st-usage-table').innerHTML = L.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>#</th><th>สินค้า</th><th class="num">ยอดเบิกรวม</th><th class="num">วันที่มีการเบิก</th><th class="num">เฉลี่ย/วัน</th><th class="num">สูงสุด/วัน</th><th class="num" style="width:170px">ใช้ต่อวัน (ที่ใช้คำนวณ)</th></tr></thead><tbody>
+    ${L.map((s, i) => `<tr><td class="muted">${i + 1}</td><td class="strong">${esc(s.productName)}</td><td class="num">${fmt(s.totalOut)}</td><td class="num">${s.activeDays} <small class="muted">/ ${s.periodDays}</small></td><td class="num" style="color:var(--blue);font-weight:600">${fmt(s.avgDailyUsage)}</td><td class="num">${fmt(s.peak)}</td>
+      <td class="num"><input class="input input-sm right" type="number" min="0" step="any" data-k="useDaily" data-i="${i}" value="${s.useDaily}"></td></tr>`).join('')}</tbody></table></div>` : empty('ยังไม่มีสินค้า');
   const f = $('#st-filter').value;
-  const rows = L.map((s, i) => ({ s, i })).filter(({ s }) => f === 'ALL' || (f === 'HAS' ? s.minStock > 0 : !(s.minStock > 0)));
-  $('#st-rop-table').innerHTML = rows.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th class="sortable" id="st-sort">สินค้า <i class="bi bi-arrow-down-up"></i></th><th class="num" style="width:120px">Lead Time (วัน)</th><th class="num" style="width:140px">ใช้ต่อวัน</th><th class="num">Minimum</th><th class="num">Safety</th><th class="num">Reorder Point</th></tr></thead><tbody>
-    ${rows.map(({ s, i }) => `<tr><td class="strong">${esc(s.productName)}</td>
-      <td><input class="input input-sm right" type="number" min="0" step="any" data-k="leadTime" data-i="${i}" value="${s.leadTime}"></td>
-      <td><input class="input input-sm right" type="number" min="0" step="any" data-k="maxDailyUsage" data-i="${i}" value="${s.maxDailyUsage}"></td>
-      <td class="num" data-c="min" data-i="${i}">${fmt(s.minStock)}</td><td class="num" data-c="safety" data-i="${i}">${fmt(s.safetyStock)}</td><td class="num strong" style="color:var(--blue)" data-c="rop" data-i="${i}">${fmt(s.reorderPoint)}</td></tr>`).join('')}</tbody></table></div>` : empty('ไม่มีรายการตามตัวกรอง');
+  const rows = L.map((s, i) => ({ s, i })).filter(({ s }) => f === 'ALL' || (f === 'HAS' ? !s.noData : s.noData));
+  $('#st-rop-table').innerHTML = rows.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th class="sortable" id="st-sort">สินค้า <i class="bi bi-arrow-down-up"></i></th><th class="num" style="width:130px">Lead Time (วัน)</th><th class="num" style="width:130px">ใช้ต่อวัน</th><th class="num">Minimum</th><th class="num">Safety</th><th class="num">Reorder Point</th><th class="num">ค่าเดิม</th></tr></thead><tbody>
+    ${rows.map(({ s, i }) => `<tr><td class="strong">${esc(s.productName)}${s.noData ? '<br><small class="muted">ไม่มีการเบิกในช่วงนี้ — คงค่าเดิม</small>' : ''}</td>
+      <td><input class="input input-sm right" type="number" min="0" step="any" data-k="leadTime" data-i="${i}" value="${s.leadTime}"><small class="muted" data-c="src" data-i="${i}">${esc(s.leadSrc)}</small></td>
+      <td><input class="input input-sm right" type="number" min="0" step="any" data-k="useDaily" data-i="${i}" value="${s.useDaily}"></td>
+      <td class="num" data-c="min" data-i="${i}">${fmt(s.minStock)}</td><td class="num" data-c="safety" data-i="${i}">${fmt(s.safetyStock)}</td><td class="num strong" style="color:var(--blue)" data-c="rop" data-i="${i}">${fmt(s.reorderPoint)}</td>
+      <td class="num muted">${s.savedRop ? fmt(s.savedRop) : '-'}</td></tr>`).join('')}</tbody></table></div>` : empty('ไม่มีรายการตามตัวกรอง');
   $$('#st-usage-table input, #st-rop-table input').forEach(inp => inp.addEventListener('input', () => {
-    const it = ST.list[+inp.dataset.i]; it[inp.dataset.k] = num(inp.value); recalc(it);
+    const it = ST.list[+inp.dataset.i]; it[inp.dataset.k] = num(inp.value); if (inp.dataset.k === 'leadTime') it.leadSrc = 'กรอกเอง'; recalc(it);
     $$(`[data-i="${inp.dataset.i}"]`).forEach(el => {
       if (el !== inp && el.dataset.k === inp.dataset.k) el.value = inp.value;
-      if (el.dataset.c) el.textContent = fmt({ min: it.minStock, safety: it.safetyStock, rop: it.reorderPoint }[el.dataset.c]);
+      if (el.dataset.c) el.textContent = el.dataset.c === 'src' ? it.leadSrc : fmt({ min: it.minStock, safety: it.safetyStock, rop: it.reorderPoint }[el.dataset.c]);
     });
   }));
   const so = $('#st-sort'); if (so) so.onclick = () => { ST.sortAsc = !ST.sortAsc; ST.list.sort((a, b) => (ST.sortAsc ? 1 : -1) * a.productName.localeCompare(b.productName, 'th')); drawSettings(); };
 }
 $('#st-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { ST.tab = b.dataset.v; renderSettings({}); } });
-$('#st-period').addEventListener('change', () => { ST.list.forEach(s => { s.maxDailyUsage = undefined; }); ST.list = []; computeSettings(); });
+$('#st-period').addEventListener('change', () => { ST.list = []; computeSettings(); });
+$('#st-sl').addEventListener('change', () => { ST.list.forEach(recalc); drawSettings(); });
 $('#st-filter').addEventListener('change', drawSettings);
 $('#st-save').addEventListener('click', async () => {
   loading('กำลังบันทึก...');
   try {
-    const res = await api('saveSettings', ST.list.map(s => ({ productName: s.productName, leadTime: s.leadTime, avgDailyUsage: s.avgDailyUsage, maxDailyUsage: s.maxDailyUsage, minStock: s.minStock, safetyStock: s.safetyStock, reorderPoint: s.reorderPoint })));
+    const res = await api('saveSettings', ST.list.filter(s => !s.noData || s.savedRop).map(s => ({ productName: s.productName, leadTime: s.leadTime, avgDailyUsage: s.useDaily, maxDailyUsage: s.peak, minStock: s.minStock, safetyStock: s.safetyStock, reorderPoint: s.reorderPoint })));
     if (!res.success) return Swal.fire({ icon: 'error', title: res.message });
     ST.raw = null; await loadAll(true);
     Swal.fire({ icon: 'success', title: 'บันทึกการตั้งค่าเรียบร้อย', timer: 1500, showConfirmButton: false });
