@@ -434,10 +434,13 @@ async function editProductInfo(x) {
     html: `<div class="swal-left form-grid">
       <label class="field"><span>หน่วยนับ</span><input class="input" id="pi-unit" value="${esc(x.unit)}" placeholder="เช่น ชิ้น, กล่อง, ขวด"></label>
       <label class="field"><span>ราคาทุนตั้งต้น/หน่วย (บาท)</span><input class="input" id="pi-cost" type="number" min="0" step="any" value="${x.defaultCost || ''}"></label>
+      <label class="field"><span>ราคาล่าสุด/หน่วย (บาท)</span><input class="input" id="pi-last" type="number" min="0" step="any" value="${x.lastCost || ''}" placeholder="ยังไม่มีราคา">
+        <small class="muted">แก้ราคาทุนของการรับเข้าครั้งล่าสุด${x.lastCostDate ? ` (${fmtDate(x.lastCostDate)})` : ''} — มีผลกับมูลค่าของ Lot นั้น</small></label>
       <label class="field"><span>ผู้จำหน่ายหลัก</span><input class="input" id="pi-sup" list="pi-sups" value="${esc(x.defaultSupplier)}"><datalist id="pi-sups">${sups.map(s => `<option value="${esc(s.name)}">`).join('')}</datalist></label>
       <label class="check"><input type="checkbox" id="pi-hist" ${x.qty > 0 && !x.value ? 'checked' : ''}> ใส่ราคานี้ให้รายการรับเข้า/เบิกออกเดิมที่ยังไม่มีราคา</label></div>`,
     showCancelButton: true, confirmButtonText: 'บันทึก', cancelButtonText: 'ยกเลิก',
-    preConfirm: () => ({ unit: val('pi-unit'), defaultCost: val('pi-cost'), defaultSupplier: val('pi-sup'), applyToHistory: $('#pi-hist').checked }),
+    preConfirm: () => ({ unit: val('pi-unit'), defaultCost: val('pi-cost'), defaultSupplier: val('pi-sup'), applyToHistory: $('#pi-hist').checked,
+      lastCost: val('pi-last') && +val('pi-last') !== +(x.lastCost || 0) ? val('pi-last') : undefined }),
   });
   if (!r.isConfirmed) return;
   try { okMsg(await api('saveProductInfo', x.barcode, r.value)) && (CO.master = null, loadCost()); } catch (e) { fail(e); }
