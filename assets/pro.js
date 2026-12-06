@@ -133,7 +133,7 @@ function renderPanel() {
     <div class="ntf-p-quick">
       <a href="#/alerts" class="${alerts ? 'warn' : ''}"><i class="bi bi-hourglass-split"></i> อายุสินค้า <b>${alerts}</b></a>
       <a href="#/reorder" class="${ro ? 'warn' : ''}"><i class="bi bi-cart3"></i> ต้องสั่งซื้อ <b>${ro}</b></a>
-      ${feat('approval') && can('Admin') ? `<a href="#/approvals" class="${PRO.pendingApprovals ? 'warn' : ''}"><i class="bi bi-patch-check"></i> รออนุมัติ <b>${PRO.pendingApprovals}</b></a>` : ''}</div>
+      ${feat('approval') && can('Manager') ? `<a href="#/approvals" class="${PRO.pendingApprovals ? 'warn' : ''}"><i class="bi bi-patch-check"></i> รออนุมัติ <b>${PRO.pendingApprovals}</b></a>` : ''}</div>
     <div class="ntf-p-list">${NT.items.length ? NT.items.map(n => `<a class="ntf-item ${n.read ? '' : 'unread'} lv-${esc(n.level)}" href="${esc(n.link || '#/dashboard')}">
         <i class="bi bi-${(KIND[n.kind] || KIND.system)[0]}"></i><div><strong>${esc(n.title)}</strong>${n.body ? `<small>${esc(n.body)}</small>` : ''}<em>${ago(n.ts)}</em></div></a>`).join('')
       : '<div class="empty"><i class="bi bi-bell-slash"></i>ยังไม่มีการแจ้งเตือน</div>'}</div>
@@ -220,7 +220,7 @@ async function refreshApprovalCount() {
   if (!feat('approval') || !can('Staff')) return;
   try {
     const a = await api('getApprovals');
-    PRO.pendingApprovals = can('Admin') ? a.items.filter(i => i.status === 'pending').length + a.pendingPo.length : a.items.filter(i => i.status === 'pending').length;
+    PRO.pendingApprovals = can('Manager') ? a.items.filter(i => i.status === 'pending').length + a.pendingPo.length : a.items.filter(i => i.status === 'pending').length;
   } catch (e) { PRO.pendingApprovals = 0; }
   const el = $('#sb-appr-count'); if (el) { el.textContent = PRO.pendingApprovals; el.classList.toggle('hidden', !PRO.pendingApprovals); }
 }
@@ -588,7 +588,7 @@ async function editPo(po = {}) {
     <div class="form-error" id="pe-err"></div>
     <div class="row-gap" style="margin-top:14px;justify-content:flex-end">
       <button class="btn btn-ghost" id="pe-save"><i class="bi bi-save"></i> บันทึกฉบับร่าง</button>
-      <button class="btn btn-primary" id="pe-submit"><i class="bi bi-send"></i> ${can('Admin') ? 'บันทึกและอนุมัติ' : 'บันทึกและส่งขออนุมัติ'}</button></div>`);
+      <button class="btn btn-primary" id="pe-submit"><i class="bi bi-send"></i> ${can('Manager') ? 'บันทึกและอนุมัติ' : 'บันทึกและส่งขออนุมัติ'}</button></div>`);
   const supCost = async bc => { if (!bc) return ''; try { const d = await api('getProductDetails', bc); return d.lastCost || d.defaultCost || ''; } catch (e) { return ''; } };
   const draw = () => {
     const tot = lines.reduce((s, l) => s + num(l.qty) * num(l.unitCost), 0);
@@ -622,7 +622,7 @@ async function editPo(po = {}) {
       const r = await api('savePurchaseOrder', d);
       if (!r.success) return Swal.fire({ icon: 'error', title: 'บันทึกไม่สำเร็จ', text: r.message });
       if (submit) {
-        const next = can('Admin') ? 'Approved' : feat('approval') ? 'Pending' : null;
+        const next = can('Manager') ? 'Approved' : feat('approval') ? 'Pending' : null;
         if (next) { const s = await api('setPoStatus', r.poNo, next); if (!s.success) notify(s.message, 'warning'); }
         else notify('บันทึกแล้ว — รอผู้ดูแลอนุมัติ', 'info');
       }
@@ -641,14 +641,15 @@ async function openPo(poNo) {
   const mine = p.user === S.session.username;
   const A = [];
   if (['Draft', 'Rejected'].includes(p.status) && can('Staff')) A.push(['edit', 'pencil', 'แก้ไข', 'ghost']);
-  if (['Draft', 'Rejected'].includes(p.status) && can('Staff') && !can('Admin') && feat('approval')) A.push(['Pending', 'send', 'ส่งขออนุมัติ', 'primary']);
-  if (['Draft', 'Pending'].includes(p.status) && can('Admin')) A.push(['Approved', 'check2-circle', 'อนุมัติ', 'primary']);
-  if (p.status === 'Pending' && can('Admin')) A.push(['Rejected', 'x-circle', 'ตีกลับ', 'ghost']);
+  if (['Draft', 'Rejected'].includes(p.status) && can('Staff') && !can('Manager') && feat('approval')) A.push(['Pending', 'send', 'ส่งขออนุมัติ', 'primary']);
+  if (['Draft', 'Pending'].includes(p.status) && can('Manager')) A.push(['Approved', 'check2-circle', 'อนุมัติ', 'primary']);
+  if (p.status === 'Pending' && can('Manager')) A.push(['Rejected', 'x-circle', 'ตีกลับ', 'ghost']);
   if (p.status === 'Approved' && can('Staff')) A.push(['Ordered', 'telephone-outbound', 'บันทึกว่าสั่งซื้อแล้ว', 'ghost']);
   if (['Approved', 'Ordered', 'Partial'].includes(p.status) && can('Staff')) A.push(['receive', 'box-arrow-in-down', 'รับของตาม PO', 'primary']);
-  if (['Ordered', 'Partial'].includes(p.status) && can('Admin')) A.push(['Closed', 'archive', 'ปิดใบสั่งซื้อ', 'ghost']);
-  if (['Draft', 'Pending', 'Approved', 'Ordered', 'Rejected'].includes(p.status) && (can('Admin') || (mine && p.status === 'Draft'))) A.push(['Cancelled', 'trash3', 'ยกเลิก', 'danger-ghost']);
+  if (['Ordered', 'Partial'].includes(p.status) && can('Manager')) A.push(['Closed', 'archive', 'ปิดใบสั่งซื้อ', 'ghost']);
+  if (['Draft', 'Pending', 'Approved', 'Ordered', 'Rejected'].includes(p.status) && (can('Manager') || (mine && p.status === 'Draft'))) A.push(['Cancelled', 'trash3', 'ยกเลิก', 'danger-ghost']);
   A.push(['print', 'printer', 'พิมพ์ PDF', 'ghost']);
+  if (!p.receipts.length && !p.items.some(i => i.received > 0) && (can('Manager') || (mine && p.status === 'Draft'))) A.push(['delete', 'trash3', 'ลบใบสั่งซื้อ', 'danger-ghost']);
   $('#drawer-title').textContent = `ใบสั่งซื้อ ${p.poNo}`;
   $('#drawer-sub').innerHTML = `${poBadge(p.status)} · ${esc(p.supplier || '-')} · สร้างโดย ${esc(p.user)} ${fmtTs(p.ts)}`;
   $('#drawer-body').innerHTML = `
@@ -668,6 +669,12 @@ async function openPo(poNo) {
     if (k === 'edit') return editPo(p);
     if (k === 'print') return printPo(p);
     if (k === 'receive') return receivePo(p);
+    if (k === 'delete') {
+      const c = await Swal.fire({ icon: 'warning', title: `ลบใบสั่งซื้อ ${p.poNo}?`, text: 'ลบถาวร กู้คืนไม่ได้ (ถ้าต้องการเก็บประวัติ ให้ใช้ "ยกเลิก" แทน)', showCancelButton: true, confirmButtonText: 'ลบถาวร', cancelButtonText: 'ไม่ลบ', confirmButtonColor: '#a53c33' });
+      if (!c.isConfirmed) return;
+      try { if (okMsg(await api('deletePurchaseOrder', p.poNo))) { closeDrawer(); await loadPurchase(); } } catch (e) { fail(e); }
+      return;
+    }
     let note = '';
     if (k === 'Rejected' || k === 'Cancelled') {
       const c = await Swal.fire({ title: k === 'Rejected' ? 'ตีกลับใบสั่งซื้อ' : 'ยกเลิกใบสั่งซื้อ?', input: 'text', inputPlaceholder: 'เหตุผล (ไม่บังคับ)', showCancelButton: true, confirmButtonText: 'ยืนยัน', cancelButtonText: 'ไม่' });
@@ -898,6 +905,19 @@ async function renameProduct(x, all) {
 }
 
 addPage('approvals', 'คำขออนุมัติ', 'การเบิกที่มีมูลค่าเกินวงเงิน และใบสั่งซื้อที่รออนุมัติ', renderApprovals, 'Staff');
+// งานที่ผู้จัดการต้องดำเนินการ: รวมเรื่องที่รอการตัดสินใจไว้ที่เดียว
+async function managerTodo(nReq, nPo) {
+  let L = [];
+  if (feat('po')) try { L = await api('getPurchaseOrders'); } catch (e) { L = []; }
+  const toOrder = L.filter(p => p.status === 'Approved').length, overdue = L.filter(p => p.overdue).length;
+  const low = reorderList().length, exp = S.inventory.filter(i => i.qty > 0 && i.days !== null && i.days <= 30 && !i.managedType).length;
+  const T = [['k-warn', 'patch-check', 'คำขอเบิกรออนุมัติ', nReq, '#/approvals'], ['k-warn', 'cart-check', 'ใบสั่งซื้อรออนุมัติ', nPo, '#/purchase'],
+    ['k-blue', 'telephone-outbound', 'อนุมัติแล้ว รอสั่งซื้อ', toOrder, '#/purchase'], ['k-crit', 'alarm', 'ใบสั่งซื้อเลยกำหนดรับ', overdue, '#/purchase'],
+    ['k-beige', 'cart3', 'สินค้าต่ำกว่าจุดสั่งซื้อ', low, '#/reorder'], ['k-crit', 'hourglass-split', 'Lot หมดอายุใน 30 วัน (ยังไม่จัดการ)', exp, '#/alerts']];
+  const total = T.reduce((s, t) => s + t[3], 0);
+  return `<div class="card"><div class="card-head"><h3><i class="bi bi-list-check"></i> งานที่ผู้จัดการต้องดำเนินการ</h3><span class="badge pst-${total ? 'warn' : 'ok'}">${total ? total + ' เรื่อง' : 'ไม่มีงานค้าง'}</span></div>
+    <div class="kpis kpis-sm">${T.map(([c, ic, t, n, href]) => `<a class="kpi ${n ? c : ''}" href="${href}"><span class="kpi-label"><i class="bi bi-${ic}"></i> ${t}</span><span class="kpi-val">${n}</span></a>`).join('')}</div></div>`;
+}
 const AP_ST = { pending: ['รออนุมัติ', 'warn'], approved: ['อนุมัติแล้ว', 'ok'], rejected: ['ไม่อนุมัติ', 'crit'], cancelled: ['ยกเลิก', 'muted'], processing: ['กำลังดำเนินการ', 'blue'] };
 async function renderApprovals() {
   const el = pageEl('approvals');
@@ -912,7 +932,8 @@ async function renderApprovals() {
     ${i.payload.note ? `<p class="hint"><i class="bi bi-chat-left-text"></i> ${esc(i.payload.note)}</p>` : ''}
     <div class="row-gap" style="margin-top:12px;justify-content:flex-end">${a.isAdmin ? `<button class="btn btn-ghost" data-rej="${i.id}"><i class="bi bi-x-circle"></i> ไม่อนุมัติ</button><button class="btn btn-primary" data-apr="${i.id}"><i class="bi bi-check2-circle"></i> อนุมัติและตัดสต็อก</button>`
       : `<button class="btn btn-danger-ghost" data-cancel="${i.id}">ยกเลิกคำขอ</button>`}</div></div>`;
-  el.innerHTML = `${lim ? `<p class="hint"><i class="bi bi-info-circle"></i> การเบิกของ Staff ที่มีมูลค่าเกิน <b>${baht(lim)}</b> ต่อเอกสาร ต้องให้ผู้ดูแลอนุมัติก่อนตัดสต็อก</p>`
+  const todo = can('Manager') ? await managerTodo(pend.length, a.pendingPo.length) : '';
+  el.innerHTML = `${todo}${lim ? `<p class="hint"><i class="bi bi-info-circle"></i> การเบิกของ Staff ที่มีมูลค่าเกิน <b>${baht(lim)}</b> ต่อเอกสาร ต้องให้ผู้จัดการหรือผู้ดูแลอนุมัติก่อนตัดสต็อก</p>`
       : `<p class="hint"><i class="bi bi-info-circle"></i> ยังไม่ได้ตั้งวงเงินอนุมัติการเบิก ${can('Admin') ? '— ตั้งได้ที่ <a href="#/business">ตั้งค่าธุรกิจ</a>' : ''}</p>`}
     <h3 class="sec-title">รอดำเนินการ (${pend.length + a.pendingPo.length})</h3>
     ${pend.map(card).join('')}
@@ -997,7 +1018,7 @@ async function renderBusiness() {
         ${feat('approval') ? `<label class="field"><span>วงเงินที่ต้องขออนุมัติการเบิก (บาท/เอกสาร)</span><input class="input" type="number" min="0" step="any" id="bz-limit" value="${s.approvalLimit || ''}" placeholder="0 = ไม่ต้องขออนุมัติ">
           <small class="muted">Staff เบิกมูลค่าเกินนี้ → ส่งคำขอให้ Admin อนุมัติก่อนตัดสต็อก</small></label>` : ''}
         ${feat('cost') ? `<label class="field"><span>ผู้ที่ดูต้นทุน/มูลค่าสต็อกได้</span><select class="select" id="bz-cost">
-          ${[['Admin', 'เฉพาะ Admin'], ['Staff', 'Admin และ Staff'], ['Viewer', 'ทุกคน']].map(([v, t]) => `<option value="${v}" ${s.costRole === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          ${[['Admin', 'เฉพาะ Admin'], ['Manager', 'Admin และ Manager'], ['Staff', 'Admin, Manager และ Staff'], ['Viewer', 'ทุกคน']].map(([v, t]) => `<option value="${v}" ${s.costRole === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="field"><span>นับเป็น "ของค้างสต็อก" เมื่อไม่มีการเบิก (วัน)</span><input class="input" type="number" min="15" max="730" id="bz-dead" value="${s.deadDays}"></label>` : ''}
       </div></div></div>
     <div class="row-gap" style="justify-content:flex-end"><button class="btn btn-ghost" id="bz-bud"><i class="bi bi-piggy-bank"></i> งบประมาณรายหมวด</button><button class="btn btn-primary" id="bz-save"><i class="bi bi-save"></i> บันทึก</button></div>`;
