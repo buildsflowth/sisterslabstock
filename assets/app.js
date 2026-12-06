@@ -95,7 +95,7 @@ const S = {
   warehouses: [], categories: [], products: [],
   docs: [], lastLoad: 0, loaded: false,
 };
-const RANK = { Viewer: 1, Staff: 2, Admin: 3 };
+const RANK = { Viewer: 1, Staff: 2, Manager: 3, Admin: 4 };
 const can = role => S.session && RANK[S.session.role] >= RANK[role];
 
 async function loadAll(silent = true) {
@@ -1753,7 +1753,7 @@ async function editUser(u) {
       <label class="field"><span>อีเมล (ใช้เข้าสู่ระบบ) *</span><input id="eu-email" type="email" class="input" value="${esc(u.email || '')}" autocomplete="off"></label>
       <label class="field"><span>ชื่อที่แสดง *</span><input id="eu-display" class="input" value="${esc(u.displayName)}"></label>
       <label class="field"><span>บทบาท</span><select id="eu-role" class="select">
-        ${['Admin', 'Staff', 'Viewer'].map(x => `<option value="${x}"${x === u.role ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
+        ${[['Admin', 'Admin — ผู้ดูแลระบบ'], ['Manager', 'Manager — ผู้จัดการ (อนุมัติ)'], ['Staff', 'Staff — พนักงาน'], ['Viewer', 'Viewer — ดูอย่างเดียว']].map(([x, t]) => `<option value="${x}"${x === u.role ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="eu-alert"${u.emailAlert === 'Yes' ? ' checked' : ''}> ส่งอีเมลแจ้งเตือนสต็อก</label>
       <div class="small muted" style="margin-top:6px">ตั้งรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)</div>
       <label class="field"><span>รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)</span><input type="password" id="eu-pass" class="input" autocomplete="new-password"></label>
