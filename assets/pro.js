@@ -843,7 +843,17 @@ function drawProducts() {
   const all = productGroups(), q = normName(PL.q);
   const rows = all.filter(x => (!PL.dupOnly || x.similar.length) && (!q || x.key.includes(q) || x.codes.some(c => c.barcode.toLowerCase().includes(q))));
   const dups = all.filter(x => x.similar.length).length;
-  $('#pl-sum').innerHTML = `${all.length} รายการ (ตามชื่อ) · ${S.products.length} บาร์โค้ด${dups ? ` · <span class="warn-t"><i class="bi bi-exclamation-triangle"></i> ${dups} ชื่อที่คล้ายกัน อาจเป็นสินค้าเดียวกัน</span>` : ''}`;
+  const known = new Set(all.map(x => x.key));
+  const orphans = (S.reorderPoints || []).filter(r => !known.has(normName(r.name))).map(r => r.name);
+  $('#pl-sum').innerHTML = `${all.length} รายการ (ตามชื่อ) · ${S.products.length} บาร์โค้ด${dups ? ` · <span class="warn-t"><i class="bi bi-exclamation-triangle"></i> ${dups} ชื่อที่คล้ายกัน อาจเป็นสินค้าเดียวกัน</span>` : ''}
+    ${orphans.length ? `<div class="hint" style="margin-top:8px"><i class="bi bi-info-circle"></i> มีจุดสั่งซื้อที่ตั้งไว้กับชื่อที่ไม่มีสินค้าแล้ว ${orphans.length} รายการ: <b>${orphans.map(esc).join(', ')}</b>
+      ${can('Admin') ? ` <button class="btn btn-ghost btn-sm" id="pl-clean"><i class="bi bi-trash3"></i> ลบออก</button>` : ''}</div>` : ''}`;
+  const cb = $('#pl-clean');
+  if (cb) cb.onclick = async () => {
+    const c = await Swal.fire({ icon: 'warning', title: 'ลบจุดสั่งซื้อที่ไม่มีสินค้า?', html: orphans.map(esc).join('<br>'), showCancelButton: true, confirmButtonText: 'ลบ', cancelButtonText: 'ยกเลิก' });
+    if (!c.isConfirmed) return;
+    try { if (okMsg(await api('cleanOrphanSettings'))) { await loadAll(); renderProducts({ changed: false }); } } catch (e) { fail(e); }
+  };
   $('#pl-body').innerHTML = table([['ชื่อสินค้า'], ['หมวด'], ['บาร์โค้ด', 'num'], ['Lot ที่มีของ', 'num'], ['คงเหลือรวม', 'num'], ['จุดสั่งซื้อ', 'num'], ['']],
     rows.map(x => `<tr><td class="prod-cell"><strong>${esc(x.name)}</strong>${x.names.size > 1 ? `<small class="muted">สะกดต่างกัน ${x.names.size} แบบ: ${[...x.names].map(esc).join(' / ')}</small>` : ''}
         ${x.similar.length ? `<small class="warn-t"><i class="bi bi-exclamation-triangle"></i> คล้ายกับ: ${x.similar.map(esc).join(', ')}</small>` : ''}</td>
