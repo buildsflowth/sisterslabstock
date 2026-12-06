@@ -131,12 +131,16 @@ function productTotals() {
   }
   return [...map.values()].map(p => ({ ...p, qty: Math.round(p.qty * 100) / 100, warehouses: [...p.warehouses] }));
 }
+// สินค้าที่ต้องสั่งซื้อ: รวมยอดตาม "ชื่อสินค้า" (สินค้าเดียวกันอาจมีหลาย Lot / หลายบาร์โค้ด)
 function reorderList() {
-  const totals = new Map();
-  for (const i of S.inventory) totals.set(i.name, (totals.get(i.name) || 0) + i.qty);
-  const barcodeOf = new Map(S.products.map(p => [p.name, p.barcode]));
+  const key = s => String(s || '').trim().toLowerCase();
+  const totals = new Map(), lots = new Map(), codes = new Map();
+  const addCode = (n, bc, q) => { if (!bc) return; const m = codes.get(n) || new Map(); m.set(bc, (m.get(bc) || 0) + q); codes.set(n, m); };
+  for (const p of S.products) addCode(key(p.name), p.barcode, 0);
+  for (const i of S.inventory) { const n = key(i.name); totals.set(n, (totals.get(n) || 0) + i.qty); if (i.qty > 0) lots.set(n, (lots.get(n) || 0) + 1); addCode(n, i.barcode, i.qty); }
   return S.reorderPoints
-    .map(r => ({ ...r, barcode: barcodeOf.get(r.name) || '', qty: Math.round((totals.get(r.name) || 0) * 100) / 100 }))
+    .map(r => { const n = key(r.name), bcs = [...(codes.get(n) || new Map())].map(([barcode, qty]) => ({ barcode, qty: Math.round(qty * 100) / 100 }));
+      return { ...r, barcodes: bcs, barcode: (bcs[0] || {}).barcode || '', lots: lots.get(n) || 0, qty: Math.round((totals.get(n) || 0) * 100) / 100 }; })
     .filter(r => r.qty <= r.reorderPoint)
     .map(r => ({ ...r, shortage: Math.round((r.reorderPoint - r.qty) * 100) / 100 }))
     .sort((a, b) => (a.qty / a.reorderPoint) - (b.qty / b.reorderPoint));
@@ -1464,20 +1468,27 @@ function renderReorder() {
     return;
   }
   $('#ro-table').innerHTML = list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>สินค้า</th><th class="num">คงเหลือรวม</th><th class="num">จุดสั่งซื้อ</th><th style="width:28%">ระดับสต็อก</th><th class="num">ขาดจากจุดสั่งซื้อ</th></tr></thead><tbody>
-    ${list.map(r => { const pct = Math.min(100, r.qty / r.reorderPoint * 100); return `<tr class="clickable" data-bc="${esc(r.barcode)}"><td class="prod-cell"><strong>${esc(r.name)}</strong><small class="mono">${esc(r.barcode)}</small></td>
+    ${list.map(r => { const pct = Math.min(100, r.qty / r.reorderPoint * 100); return `<tr class="clickable" data-name="${esc(r.name)}"><td class="prod-cell"><strong>${esc(r.name)}</strong><small>${r.lots} Lot${r.barcodes.length > 1 ? ` · ${r.barcodes.length} บาร์โค้ด` : ''}</small></td>
       <td class="num qty-strong" style="color:${r.qty <= 0 ? 'var(--crit)' : 'inherit'}">${fmt(r.qty)}</td><td class="num">${fmt(r.reorderPoint)}</td>
       <td><div class="status-bar" style="height:8px"><span style="width:${pct}%;background:${pct < 34 ? 'var(--crit)' : pct < 67 ? 'var(--near)' : 'var(--warn)'}"></span></div><small class="muted">${Math.round(pct)}% ของจุดสั่งซื้อ</small></td>
       <td class="num strong">${fmt(r.shortage)}</td></tr>`; }).join('')}</tbody></table></div>`
     : empty('สต็อกเพียงพอทุกรายการ', 'check2-circle');
-  $$('#ro-table tr[data-bc]').forEach(tr => tr.onclick = () => tr.dataset.bc && openStockCard(tr.dataset.bc));
+  $$('#ro-table tr[data-name]').forEach(tr => tr.onclick = async () => {
+    const r = list.find(x => x.name === tr.dataset.name); if (!r || !r.barcodes.length) return;
+    if (r.barcodes.length === 1) return openStockCard(r.barcode);
+    // หลายบาร์โค้ดในชื่อเดียวกัน → ให้เลือกว่าจะดู Stock Card ของบาร์โค้ดไหน
+    const c = await Swal.fire({ title: r.name, input: 'select', inputLabel: 'เลือกบาร์โค้ดเพื่อดู Stock Card',
+      inputOptions: Object.fromEntries(r.barcodes.map(b => [b.barcode, `${b.barcode} (คงเหลือ ${fmt(b.qty)})`])), showCancelButton: true, confirmButtonText: 'ดู Stock Card', cancelButtonText: 'ปิด' });
+    if (c.isConfirmed && c.value) openStockCard(c.value);
+  });
 }
 $('#ro-pdf').addEventListener('click', () => {
   const list = reorderList();
   printReport({ title: 'รายการสินค้าที่ต้องสั่งซื้อ', subtitle: 'ยอดคงเหลือต่ำกว่าหรือเท่ากับจุดสั่งซื้อ', file: 'Reorder_List', orientation: 'portrait',
     kpis: [['จำนวนรายการ', list.length]],
-    cols: ['#', 'บาร์โค้ด', 'ชื่อสินค้า', 'คงเหลือ', 'จุดสั่งซื้อ', 'ขาด', 'จำนวนที่สั่ง'],
-    rows: list.map((r, n) => [n + 1, r.barcode, `<b>${esc(r.name)}</b>`, fmt(r.qty), fmt(r.reorderPoint), `<b>${fmt(r.shortage)}</b>`, '']),
-    align: { 0: 'c', 3: 'r', 4: 'r', 5: 'r' }, widths: { 6: '90px' } });
+    cols: ['#', 'ชื่อสินค้า', 'คงเหลือรวม', 'จุดสั่งซื้อ', 'ขาด', 'จำนวนที่สั่ง'],
+    rows: list.map((r, n) => [n + 1, `<b>${esc(r.name)}</b>`, fmt(r.qty), fmt(r.reorderPoint), `<b>${fmt(r.shortage)}</b>`, '']),
+    align: { 0: 'c', 2: 'r', 3: 'r', 4: 'r' }, widths: { 5: '90px' } });
 });
 
 // ---------------------------------------------------------------- REPORT
