@@ -1763,8 +1763,13 @@ const AUDIT_TH = { add_warehouses: 'เพิ่มคลัง', add_categories
   save_settings: 'บันทึกตั้งค่า Stock', update_item: 'แก้ไขรายการ', delete_item: 'ลบรายการ', update_user: 'แก้ไขผู้ใช้',
   request_reset: 'ขอลิงก์ตั้งรหัสผ่านใหม่', reset_password: 'ตั้งรหัสผ่านใหม่ทางอีเมล', reset_mail_failed: 'ส่งอีเมลไม่สำเร็จ' };
 let usList = [];
+// สถานะการส่งอีเมลย้ายไปหน้า "ตั้งค่าแจ้งเตือน" (pro.js) — หน้านี้แสดงแค่ลิงก์
 async function renderMailStatus() {
   const box = $('#us-mail');
+  if (typeof renderAlertSettings === 'function') {
+    box.innerHTML = `<div class="small"><i class="bi bi-envelope"></i> สถานะการส่งอีเมล ผู้รับ และอีเมลสรุปแจ้งเตือน ตั้งค่าได้ที่เมนู <a href="#/alertsettings">ตั้งค่าแจ้งเตือน</a></div>`;
+    return;
+  }
   try {
     const m = await api('getMailStatus');
     box.innerHTML = `<div class="card-head"><h3><i class="bi bi-envelope"></i> อีเมลรีเซ็ตรหัสผ่าน</h3>

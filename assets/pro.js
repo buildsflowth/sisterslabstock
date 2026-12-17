@@ -239,6 +239,7 @@ const NAV = [
   ['cost', 'cash-coin', 'ต้นทุน & มูลค่าสต็อก', 'Viewer', 'cost'],
   ['approvals', 'patch-check', 'คำขออนุมัติ', 'Staff', 'approval'],
   ['business', 'building-gear', 'ตั้งค่าธุรกิจ', 'Admin', null, '[data-page="settings"]'],
+  ['alertsettings', 'bell', 'ตั้งค่าแจ้งเตือน', 'Admin', null, '[data-page="business"]'],
   ['audit', 'shield-check', 'Audit log', 'Admin', 'audit', '[data-page="users"]'],
   ['support', 'life-preserver', 'บริการ & แพ็กเกจ', 'Viewer', 'tenant'],
   ['vendor', 'shop', 'ผู้ขายระบบ', 'Admin', 'vendor', null, 'สำหรับผู้ขาย'],
@@ -1028,6 +1029,39 @@ async function renderBusiness() {
           ${[['Admin', 'เฉพาะ Admin'], ['Manager', 'Admin และ Manager'], ['Staff', 'Admin, Manager และ Staff'], ['Viewer', 'ทุกคน']].map(([v, t]) => `<option value="${v}" ${s.costRole === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="field"><span>นับเป็น "ของค้างสต็อก" เมื่อไม่มีการเบิก (วัน)</span><input class="input" type="number" min="15" max="730" id="bz-dead" value="${s.deadDays}"></label>` : ''}
       </div></div></div>
+    <p class="muted small" style="margin:12px 0"><i class="bi bi-bell"></i> การตั้งค่าอีเมลและการแจ้งเตือน ย้ายไปที่เมนู <a href="#/alertsettings">ตั้งค่าแจ้งเตือน</a></p>
+    <div class="row-gap" style="justify-content:flex-end"><button class="btn btn-ghost" id="bz-bud"><i class="bi bi-piggy-bank"></i> งบประมาณรายหมวด</button><button class="btn btn-primary" id="bz-save"><i class="bi bi-save"></i> บันทึก</button></div>`;
+  $('#bz-bud').onclick = editBudgets;
+  $('#bz-save').onclick = async () => {
+    const d = { company: { name: val('bz-name'), address: val('bz-addr'), taxId: val('bz-tax'), phone: val('bz-phone') } };
+    if ($('#bz-limit')) d.approvalLimit = val('bz-limit') || 0;
+    if ($('#bz-cost')) { d.costRole = val('bz-cost'); d.deadDays = val('bz-dead'); }
+    try { if (okMsg(await api('saveProSettings', d))) { PRO.info = await api('getAppInfo'); buildNav(); } } catch (e) { fail(e); }
+  };
+}
+
+// ---------------------------------------------------------------- 8.1) ตั้งค่าแจ้งเตือน
+addPage('alertsettings', 'ตั้งค่าแจ้งเตือน', 'อีเมลสรุปแจ้งเตือน · ผู้รับ · ผู้ให้บริการส่งอีเมล · แจ้งเตือนในแอป/มือถือ', renderAlertSettings, 'Admin');
+async function renderAlertSettings() {
+  const el = pageEl('alertsettings');
+  el.innerHTML = '<div class="empty"><i class="bi bi-hourglass"></i>กำลังโหลด</div>';
+  let s, m, users;
+  try { [s, m, users] = await Promise.all([api('getProSettings'), api('getMailStatus'), api('getUsersList')]); } catch (e) { el.innerHTML = empty(e.message); return; }
+  const rcpt = users.filter(u => u.emailAlert === 'Yes' && u.role !== 'Viewer');
+  el.innerHTML = `<div class="grid-2">
+    <div class="card"><div class="card-head"><h3><i class="bi bi-envelope-check"></i> ผู้ให้บริการส่งอีเมล</h3>
+        ${m.configured ? '<button class="btn btn-ghost btn-sm" id="as-mtest"><i class="bi bi-send"></i> ส่งอีเมลทดสอบถึงฉัน</button>' : ''}</div>
+      <div style="display:grid;gap:6px" class="small">
+        <div>${m.configured ? `<span class="badge st-Normal">พร้อมใช้งาน</span> ส่งผ่าน ${esc(m.provider)} · ผู้ส่ง ${esc(m.from)}`
+          : '<span class="badge st-Critical">ยังไม่ได้ตั้งค่า</span> ต้องเพิ่ม Secret <code>BREVO_API_KEY</code> (หรือ <code>RESEND_API_KEY</code>) และ <code>MAIL_FROM</code> ใน Supabase'}</div>
+        <div class="muted">ใช้ส่งทั้งอีเมลสรุปแจ้งเตือน และอีเมลรีเซ็ตรหัสผ่าน</div>
+        <div class="muted">ลิงก์ในอีเมลจะเปิดที่: ${m.appUrl ? esc(m.appUrl) : 'ยังไม่ได้บันทึก — ให้ Admin เข้าสู่ระบบจากลิงก์ออนไลน์ (https) หนึ่งครั้ง'}</div></div></div>
+    <div class="card"><div class="card-head"><h3><i class="bi bi-phone-vibrate"></i> แจ้งเตือนของฉัน</h3></div>
+      <div style="display:grid;gap:8px">
+        <div class="small muted">${PUSH.supported ? (PUSH.subscribed ? '<i class="bi bi-check2-circle" style="color:var(--ok)"></i> เครื่องนี้รับแจ้งเตือนนอกแอปแล้ว' : 'เครื่องนี้ยังไม่ได้เปิดรับแจ้งเตือนนอกแอป') : 'เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนนอกแอป'}</div>
+        <div class="row-gap">${PUSH.supported && !PUSH.subscribed ? '<button class="btn btn-primary btn-sm" id="as-push"><i class="bi bi-bell"></i> เปิดรับแจ้งเตือนบนเครื่องนี้</button>' : ''}
+          <button class="btn btn-ghost btn-sm" id="as-prefs"><i class="bi bi-sliders"></i> เลือกเรื่องที่แจ้งเตือนนอกแอป</button>
+          <button class="btn btn-ghost btn-sm" id="as-mymail"><i class="bi bi-envelope"></i> อีเมลรับแจ้งเตือนของฉัน</button></div></div></div></div>
     <div class="card"><div class="card-head"><h3><i class="bi bi-envelope"></i> อีเมลสรุปแจ้งเตือน</h3><span class="muted small">ส่งถึงผู้ใช้ที่เปิด "รับแจ้งเตือนทางอีเมล"</span></div>
       <div class="form-grid g2">
         <label class="field"><span>ความถี่</span><select class="select" id="bz-mfreq">${[['daily', 'ทุกวัน'], ['weekly', 'ทุกวันจันทร์'], ['off', 'ปิด']].map(([v, t]) => `<option value="${v}" ${s.mailFreq === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -1040,20 +1074,27 @@ async function renderBusiness() {
       <p class="muted small" style="margin:8px 0">ผู้ใช้แต่ละคนตั้ง "อีเมลรับแจ้งเตือน" แยกจากอีเมลเข้าสู่ระบบได้ที่เมนูบัญชี → อีเมล & การแจ้งเตือน<br>มีรายการ: ล็อตตามสถานะที่เลือก · ต่ำกว่าจุดสั่งซื้อ · PO เลยกำหนด — ส่งเฉพาะวันที่มีเรื่องต้องแจ้ง<br>ล็อตจะแจ้งซ้ำจนกว่าจะกด "รับทราบ" หรือ "จัดการ" ในหน้าแจ้งเตือนอายุสินค้า (รับทราบแล้ว ถ้าสถานะเลื่อนขั้นจะแจ้งใหม่)
         ${s.mailConfigured ? '' : '<br><b style="color:var(--danger,#a53c33)">ระบบยังไม่ได้ตั้งค่าผู้ให้บริการส่งอีเมล</b>'}
         ${s.mailLast ? `<br>ส่งล่าสุด ${esc(fmtTs(s.mailLast.ts))}${s.mailLast.test ? ' (ทดสอบ)' : ''}: สำเร็จ ${s.mailLast.sent}/${s.mailLast.total}${s.mailLast.error ? ` · <span style="color:#a53c33">${esc(s.mailLast.error)}</span>` : ''}` : ''}</p>
-      <button class="btn btn-ghost" id="bz-mtest"><i class="bi bi-send"></i> ส่งตัวอย่างถึงอีเมลของฉัน</button></div>
-    <div class="row-gap" style="justify-content:flex-end"><button class="btn btn-ghost" id="bz-bud"><i class="bi bi-piggy-bank"></i> งบประมาณรายหมวด</button><button class="btn btn-primary" id="bz-save"><i class="bi bi-save"></i> บันทึก</button></div>`;
-  $('#bz-bud').onclick = editBudgets;
+      <div class="row-gap" style="justify-content:space-between"><button class="btn btn-ghost" id="bz-mtest"><i class="bi bi-send"></i> ส่งตัวอย่างถึงอีเมลของฉัน</button>
+        <button class="btn btn-primary" id="bz-msave"><i class="bi bi-save"></i> บันทึก</button></div></div>
+    <div class="card"><div class="card-head"><h3><i class="bi bi-people"></i> ผู้ใช้ที่รับอีเมลแจ้งเตือน (${rcpt.length})</h3><a class="btn btn-ghost btn-sm" href="#/users"><i class="bi bi-pencil-square"></i> แก้ที่หน้าผู้ใช้งาน</a></div>
+      ${rcpt.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>ผู้ใช้</th><th>บทบาท</th><th>ส่งไปที่</th></tr></thead><tbody>
+        ${rcpt.map(u => `<tr><td><strong>${esc(u.displayName)}</strong></td><td><span class="badge plain r-${esc(u.role)}">${esc(u.role)}</span></td>
+          <td>${esc(u.alertEmail || u.email || '-')}${u.alertEmail ? ' <span class="muted small">(อีเมลรับแจ้งเตือน)</span>' : ''}</td></tr>`).join('')}</tbody></table></div>`
+        : empty('ยังไม่มีผู้ใช้ที่เปิดรับอีเมลแจ้งเตือน')}</div>`;
   $('#bz-mtest').onclick = async e => {
     const b = e.currentTarget; b.disabled = true;
     try { okMsg(await api('sendAlertDigestNow')); } catch (x) { fail(x); } finally { b.disabled = false; }
   };
-  $('#bz-save').onclick = async () => {
-    const d = { company: { name: val('bz-name'), address: val('bz-addr'), taxId: val('bz-tax'), phone: val('bz-phone') } };
-    d.mailFreq = val('bz-mfreq'); d.mailExtra = val('bz-mextra');
-    d.mailStatuses = [...document.querySelectorAll('#bz-mst input:checked')].map(x => x.value);
-    if ($('#bz-limit')) d.approvalLimit = val('bz-limit') || 0;
-    if ($('#bz-cost')) { d.costRole = val('bz-cost'); d.deadDays = val('bz-dead'); }
-    try { if (okMsg(await api('saveProSettings', d))) { PRO.info = await api('getAppInfo'); buildNav(); } } catch (e) { fail(e); }
+  const mt = $('#as-mtest'); if (mt) mt.onclick = async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { const r = await api('sendTestEmail'); Swal.fire({ icon: r.success ? 'success' : 'error', title: r.success ? 'ส่งแล้ว' : 'ส่งไม่สำเร็จ', text: r.message }); } catch (x) { fail(x); } finally { b.disabled = false; }
+  };
+  const pb = $('#as-push'); if (pb) pb.onclick = async () => { await enablePush(); renderAlertSettings(); };
+  $('#as-prefs').onclick = () => notifySettings();
+  $('#as-mymail').onclick = async () => { await editMyEmail(); renderAlertSettings(); };
+  $('#bz-msave').onclick = async () => {
+    const d = { mailFreq: val('bz-mfreq'), mailExtra: val('bz-mextra'), mailStatuses: [...document.querySelectorAll('#bz-mst input:checked')].map(x => x.value) };
+    try { if (okMsg(await api('saveProSettings', d))) renderAlertSettings(); } catch (e) { fail(e); }
   };
 }
 
