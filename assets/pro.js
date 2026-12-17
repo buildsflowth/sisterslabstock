@@ -1021,10 +1021,26 @@ async function renderBusiness() {
           ${[['Admin', 'เฉพาะ Admin'], ['Manager', 'Admin และ Manager'], ['Staff', 'Admin, Manager และ Staff'], ['Viewer', 'ทุกคน']].map(([v, t]) => `<option value="${v}" ${s.costRole === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="field"><span>นับเป็น "ของค้างสต็อก" เมื่อไม่มีการเบิก (วัน)</span><input class="input" type="number" min="15" max="730" id="bz-dead" value="${s.deadDays}"></label>` : ''}
       </div></div></div>
+    <div class="card"><div class="card-head"><h3><i class="bi bi-envelope"></i> อีเมลสรุปแจ้งเตือน</h3><span class="muted small">ส่งถึงผู้ใช้ที่เปิด "รับแจ้งเตือนทางอีเมล"</span></div>
+      <div class="form-grid g2">
+        <label class="field"><span>ความถี่</span><select class="select" id="bz-mfreq">${[['daily', 'ทุกวัน'], ['weekly', 'ทุกวันจันทร์'], ['off', 'ปิด']].map(([v, t]) => `<option value="${v}" ${s.mailFreq === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="field"><span>แจ้งล็อตที่จะหมดอายุภายใน</span><select class="select" id="bz-mdays">${[30, 60, 90, 180, 365].map(v => `<option value="${v}" ${Number(s.mailDays) === v ? 'selected' : ''}>${v} วัน</option>`).join('')}</select></label>
+      </div>
+      <label class="field" style="margin-top:8px"><span>อีเมลรับแจ้งเตือนเพิ่มเติม (คั่นด้วยจุลภาค · ไม่ต้องมีบัญชีในระบบ)</span>
+        <input class="input" id="bz-mextra" value="${esc(s.mailExtra || '')}" placeholder="purchasing@clinic.com, owner@clinic.com"></label>
+      <p class="muted small" style="margin:8px 0">ผู้ใช้แต่ละคนตั้ง "อีเมลรับแจ้งเตือน" แยกจากอีเมลเข้าสู่ระบบได้ที่เมนูบัญชี → อีเมล & การแจ้งเตือน<br>มีรายการ: หมดอายุแล้ว · ใกล้หมดอายุ · ต่ำกว่าจุดสั่งซื้อ · PO เลยกำหนด — ส่งเฉพาะวันที่มีเรื่องต้องแจ้ง
+        ${s.mailConfigured ? '' : '<br><b style="color:var(--danger,#a53c33)">ระบบยังไม่ได้ตั้งค่าผู้ให้บริการส่งอีเมล</b>'}
+        ${s.mailLast ? `<br>ส่งล่าสุด ${esc(fmtTs(s.mailLast.ts))}${s.mailLast.test ? ' (ทดสอบ)' : ''}: สำเร็จ ${s.mailLast.sent}/${s.mailLast.total}${s.mailLast.error ? ` · <span style="color:#a53c33">${esc(s.mailLast.error)}</span>` : ''}` : ''}</p>
+      <button class="btn btn-ghost" id="bz-mtest"><i class="bi bi-send"></i> ส่งตัวอย่างถึงอีเมลของฉัน</button></div>
     <div class="row-gap" style="justify-content:flex-end"><button class="btn btn-ghost" id="bz-bud"><i class="bi bi-piggy-bank"></i> งบประมาณรายหมวด</button><button class="btn btn-primary" id="bz-save"><i class="bi bi-save"></i> บันทึก</button></div>`;
   $('#bz-bud').onclick = editBudgets;
+  $('#bz-mtest').onclick = async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { okMsg(await api('sendAlertDigestNow')); } catch (x) { fail(x); } finally { b.disabled = false; }
+  };
   $('#bz-save').onclick = async () => {
     const d = { company: { name: val('bz-name'), address: val('bz-addr'), taxId: val('bz-tax'), phone: val('bz-phone') } };
+    d.mailFreq = val('bz-mfreq'); d.mailDays = val('bz-mdays'); d.mailExtra = val('bz-mextra');
     if ($('#bz-limit')) d.approvalLimit = val('bz-limit') || 0;
     if ($('#bz-cost')) { d.costRole = val('bz-cost'); d.deadDays = val('bz-dead'); }
     try { if (okMsg(await api('saveProSettings', d))) { PRO.info = await api('getAppInfo'); buildNav(); } } catch (e) { fail(e); }

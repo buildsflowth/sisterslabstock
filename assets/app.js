@@ -335,6 +335,7 @@ function openAccountMenu() {
       <div style="display:grid;gap:8px">
         <button class="btn btn-ghost btn-block" id="am-photo"><i class="bi bi-person-bounding-box"></i> ${s.avatar ? 'เปลี่ยนรูปโปรไฟล์' : 'เพิ่มรูปโปรไฟล์'}</button>
         ${s.avatar ? '<button class="btn btn-ghost btn-block" id="am-photo-del"><i class="bi bi-trash3"></i> ลบรูปโปรไฟล์</button>' : ''}
+        <button class="btn btn-ghost btn-block" id="am-mail"><i class="bi bi-envelope"></i> อีเมล & การแจ้งเตือน</button>
         <button class="btn btn-ghost btn-block" id="am-pass"><i class="bi bi-key"></i> เปลี่ยนรหัสผ่าน</button>
         <button class="btn btn-danger-ghost btn-block" id="am-logout"><i class="bi bi-box-arrow-right"></i> ออกจากระบบ</button>
       </div>`,
@@ -344,9 +345,40 @@ function openAccountMenu() {
       $('#am-file').onchange = e => { const f = e.target.files[0]; if (f) { Swal.close(); uploadAvatar(f); } };
       if ($('#am-photo-del')) $('#am-photo-del').onclick = () => { Swal.close(); saveAvatar('', 'ลบรูปโปรไฟล์แล้ว'); };
       $('#am-pass').onclick = () => { Swal.close(); changePassword(); };
+      $('#am-mail').onclick = () => { Swal.close(); editMyEmail(); };
       $('#am-logout').onclick = () => { Swal.close(); logout(); };
     },
   });
+}
+
+// อีเมลเข้าสู่ระบบ (เปลี่ยนต้องใส่รหัสผ่าน) + อีเมลรับแจ้งเตือนแยกต่างหาก
+async function editMyEmail() {
+  let me; try { me = await api('getMe'); } catch (e) { return fail(e); }
+  const r = await Swal.fire({
+    title: 'อีเมล & การแจ้งเตือน',
+    html: `<div class="form-grid swal-left">
+      <label class="field"><span>อีเมลเข้าสู่ระบบ</span><input id="me-email" type="email" class="input" value="${esc(me.email)}" autocomplete="off"></label>
+      <label class="field" id="me-pw-wrap" hidden><span>รหัสผ่านปัจจุบัน (ยืนยันการเปลี่ยนอีเมลเข้าสู่ระบบ)</span><input id="me-pw" type="password" class="input" autocomplete="current-password"></label>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="me-alert"${me.emailAlert ? ' checked' : ''}> รับอีเมลแจ้งเตือนสต็อก</label>
+      <label class="field"><span>อีเมลรับแจ้งเตือน (เว้นว่าง = ใช้อีเมลเข้าสู่ระบบ)</span><input id="me-aemail" type="email" class="input" value="${esc(me.alertEmail)}" placeholder="${esc(me.email)}" autocomplete="off"></label></div>`,
+    showCancelButton: true, confirmButtonText: 'บันทึก', cancelButtonText: 'ยกเลิก', focusConfirm: false,
+    didOpen: () => { $('#me-email').oninput = () => { $('#me-pw-wrap').hidden = $('#me-email').value.trim().toLowerCase() === me.email; }; },
+    preConfirm: () => {
+      const d = { email: $('#me-email').value.trim().toLowerCase(), password: $('#me-pw').value, emailAlert: $('#me-alert').checked, alertEmail: $('#me-aemail').value.trim().toLowerCase() };
+      if (!looksEmail(d.email)) return Swal.showValidationMessage('รูปแบบอีเมลเข้าสู่ระบบไม่ถูกต้อง');
+      if (d.alertEmail && !looksEmail(d.alertEmail)) return Swal.showValidationMessage('รูปแบบอีเมลรับแจ้งเตือนไม่ถูกต้อง');
+      if (d.email !== me.email && !d.password) return Swal.showValidationMessage('กรุณาใส่รหัสผ่านเพื่อยืนยันการเปลี่ยนอีเมลเข้าสู่ระบบ');
+      return d;
+    },
+  });
+  if (!r.isConfirmed) return;
+  try {
+    const res = await api('updateMyProfile', r.value);
+    if (!res.success) return Swal.fire({ icon: 'error', title: res.message });
+    saveSession({ email: res.profile.email });
+    toast('บันทึกแล้ว');
+    if (currentPage === 'users') renderUsers();
+  } catch (e) { fail(e); }
 }
 
 // ย่อรูปเป็นสี่เหลี่ยมจัตุรัส 256px (ครอปตรงกลาง) แล้วเก็บเป็น JPEG
@@ -1781,14 +1813,17 @@ async function editUser(u) {
       <label class="field"><span>บทบาท</span><select id="eu-role" class="select">
         ${[['Admin', 'Admin — ผู้ดูแลระบบ'], ['Manager', 'Manager — ผู้จัดการ (อนุมัติ)'], ['Staff', 'Staff — พนักงาน'], ['Viewer', 'Viewer — ดูอย่างเดียว']].map(([x, t]) => `<option value="${x}"${x === u.role ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="eu-alert"${u.emailAlert === 'Yes' ? ' checked' : ''}> ส่งอีเมลแจ้งเตือนสต็อก</label>
+      <label class="field"><span>อีเมลรับแจ้งเตือน (เว้นว่าง = ใช้อีเมลเข้าสู่ระบบ)</span><input id="eu-aemail" type="email" class="input" value="${esc(u.alertEmail || '')}" autocomplete="off"></label>
       <div class="small muted" style="margin-top:6px">ตั้งรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)</div>
       <label class="field"><span>รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)</span><input type="password" id="eu-pass" class="input" autocomplete="new-password"></label>
       <label class="field"><span>ยืนยันรหัสผ่านใหม่</span><input type="password" id="eu-pass2" class="input" autocomplete="new-password"></label></div>`,
     showCancelButton: true, confirmButtonText: 'บันทึก', cancelButtonText: 'ยกเลิก', focusConfirm: false,
     preConfirm: () => {
       const d = { displayName: $('#eu-display').value.trim(), role: $('#eu-role').value,
-        email: $('#eu-email').value.trim().toLowerCase(), enableAlert: $('#eu-alert').checked, password: $('#eu-pass').value };
+        email: $('#eu-email').value.trim().toLowerCase(), enableAlert: $('#eu-alert').checked, password: $('#eu-pass').value,
+        alertEmail: $('#eu-aemail').value.trim().toLowerCase() };
       if (!d.email || !d.displayName) return Swal.showValidationMessage('กรุณากรอกอีเมลและชื่อที่แสดง');
+      if (d.alertEmail && !looksEmail(d.alertEmail)) return Swal.showValidationMessage('รูปแบบอีเมลรับแจ้งเตือนไม่ถูกต้อง');
       if (!looksEmail(d.email)) return Swal.showValidationMessage('รูปแบบอีเมลไม่ถูกต้อง');
       if (d.password && d.password.length < 6) return Swal.showValidationMessage('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร');
       if (d.password !== $('#eu-pass2').value) return Swal.showValidationMessage('รหัสผ่านใหม่ไม่ตรงกัน');
