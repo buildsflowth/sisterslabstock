@@ -212,6 +212,7 @@ async function refreshMe() {
     const me = await api('getMe');
     const roleChanged = me.role !== S.session.role;
     saveSession(me);
+    if (me.fontSize && String(me.fontSize) !== document.documentElement.dataset.fs) applyFontSize(me.fontSize);
     if (roleChanged) { $$('[data-role]').forEach(el => el.classList.toggle('hidden', !can(el.dataset.role))); renderPage(); }
   } catch (e) {}
 }
@@ -219,6 +220,7 @@ async function refreshMe() {
 function showApp() {
   $('#login-view').classList.add('hidden');
   $('#app-view').classList.remove('hidden');
+  loadMyFontSize();
   renderUserChip();
   $$('[data-role]').forEach(el => el.classList.toggle('hidden', !can(el.dataset.role)));
   renderPage();
@@ -229,6 +231,7 @@ function showApp() {
   if (S.session.role === 'Admin' && location.protocol === 'https:') api('setAppUrl', location.origin + location.pathname + (TENANT ? '?shop=' + encodeURIComponent(TENANT) : '')).catch(() => {});
 }
 function showLogin() {
+  if (!S.session) applyFontSize(3);
   $('#app-view').classList.add('hidden');
   $('#login-view').classList.remove('hidden');
   setTimeout(() => $('#login-user').focus(), 50);
@@ -451,7 +454,7 @@ $('#bn-more').addEventListener('click', () => {
   const items = [
     ['docs', 'journal-text', 'ประวัติเอกสาร'], ['reorder', 'cart3', 'สินค้าที่ต้องสั่งซื้อ'], ['count', 'clipboard-check', 'ตรวจนับสต็อก'], ['report', 'bar-chart-line', 'รายงานความเคลื่อนไหว'],
     ...(window.PRO_MENU ? window.PRO_MENU() : []),
-    ['settings', 'sliders', 'ตั้งค่า Stock', 'Admin'], ['users', 'people', 'ผู้ใช้งาน', 'Admin'],
+    ['system', 'gear', 'ตั้งค่าระบบ'],
   ].filter(i => !i[3] || can(i[3]));
   Swal.fire({
     title: 'เมนู',
@@ -462,13 +465,21 @@ $('#bn-more').addEventListener('click', () => {
   });
 });
 
-// ขนาดตัวอักษร 5 ระดับ (เก็บในเครื่องนี้)
+// ขนาดตัวอักษร 5 ระดับ — ตั้งแยกแต่ละบัญชี (เก็บที่เซิร์ฟเวอร์ + จำในเครื่องเพื่อเปิดแอปได้ทันที)
 const FS_LEVELS = ['เล็กมาก', 'เล็ก', 'ปกติ', 'ใหญ่', 'ใหญ่มาก'];
-function applyFontSize(n) {
+const fsKey = () => S.session ? `stock_fs_${TENANT || 'main'}_${S.session.username}` : '';
+function applyFontSize(n, save) {
   n = Math.min(5, Math.max(1, +n || 3));
   document.documentElement.dataset.fs = String(n);
-  try { localStorage.setItem('stock_fs', String(n)); } catch (e) {}
+  try { localStorage.setItem('stock_fs', String(n)); if (fsKey()) localStorage.setItem(fsKey(), String(n)); } catch (e) {}
+  if (S.session) S.session.fontSize = n;
+  if (save && S.session) { saveSession({ fontSize: n }); api('updateMyProfile', { fontSize: n }).catch(() => {}); }
   if (currentPage === 'dashboard') renderChart();
+}
+function loadMyFontSize() {
+  let n = S.session && S.session.fontSize;
+  if (!n) try { n = localStorage.getItem(fsKey()); } catch (e) {}
+  applyFontSize(n || 3);
 }
 function pickFontSize() {
   const before = document.documentElement.dataset.fs || '3';
@@ -476,13 +487,13 @@ function pickFontSize() {
     title: 'ขนาดตัวอักษร',
     html: `<div class="fs-opts swal-left">${FS_LEVELS.map((t, i) => `<button class="btn btn-ghost btn-block${String(i + 1) === before ? ' active' : ''}" data-fs="${i + 1}">
       <span style="font-size:${[0.875, 0.9375, 1, 1.125, 1.25][i]}em">ก</span> ${t}</button>`).join('')}</div>
-      <div class="small muted" style="margin-top:10px">มีผลกับเครื่องนี้ · กดเลือกแล้วเห็นผลทันที</div>`,
+      <div class="small muted" style="margin-top:10px">ตั้งเฉพาะบัญชีของคุณ · ใช้ได้ทุกเครื่องที่เข้าบัญชีนี้</div>`,
     showCancelButton: true, confirmButtonText: 'ใช้ขนาดนี้', cancelButtonText: 'ยกเลิก', width: 360,
     didOpen: () => $$('.fs-opts [data-fs]').forEach(b => b.onclick = () => {
       $$('.fs-opts [data-fs]').forEach(x => x.classList.toggle('active', x === b));
       document.documentElement.dataset.fs = b.dataset.fs;
     }),
-  }).then(r => applyFontSize(r.isConfirmed ? document.documentElement.dataset.fs : before));
+  }).then(r => r.isConfirmed ? applyFontSize(document.documentElement.dataset.fs, true) : applyFontSize(before));
 }
 
 // theme

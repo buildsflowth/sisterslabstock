@@ -661,3 +661,18 @@ html[data-fs="5"] { font-size: 125%; }
 .fs-opts button, .accent-opts button { display: flex; align-items: center; gap: 10px; justify-content: flex-start; text-align: left; }
 .fs-opts button.active, .accent-opts button.active { border-color: var(--blue); background: var(--blue-50); color: var(--blue); font-weight: 600; }
 .accent-dot { width: 22px; height: 22px; border-radius: 50%; flex: none; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+/* ---------- เมนูตั้งค่าระบบ + เมนูย่อย ---------- */
+.sb-parent { position: relative; }
+.sb-caret { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; font-weight: 400; }
+.sb-caret:hover { background: var(--sidebar-2); }
+.sb-caret i { font-size: .8rem !important; width: auto !important; transition: transform .15s; }
+.sb-parent.open .sb-caret i { transform: rotate(180deg); }
+.sb-sub { display: none; margin: 0 0 4px 18px; padding-left: 8px; border-left: 1px solid var(--sb-line); }
+.sb-sub.open { display: block; }
+.sb-sub a { font-size: .88rem; padding: 7px 10px; }
+.sys-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.sys-tile { display: flex; gap: 14px; align-items: flex-start; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); text-decoration: none; transition: border-color .12s, box-shadow .12s; }
+.sys-tile:hover { border-color: var(--blue); box-shadow: var(--shadow); }
+.sys-tile > i { font-size: 1.3rem; color: var(--blue); background: var(--blue-50); width: 42px; height: 42px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.sys-tile strong { display: block; margin-bottom: 2px; }
+.sys-tile small { color: var(--muted); font-size: .8rem; line-height: 1.4; display: block; }

@@ -242,12 +242,29 @@ const NAV = [
   ['business', 'building-gear', 'ตั้งค่าธุรกิจ', 'Manager', null, '[data-page="settings"]'],
   ['alertsettings', 'bell', 'ตั้งค่าแจ้งเตือน', 'Admin', null, '[data-page="business"]'],
   ['audit', 'shield-check', 'Audit log', 'Admin', 'audit', '[data-page="users"]'],
+  ['appearance', 'palette', 'การแสดงผล', 'Viewer', null, '[data-page="users"]'],
   ['support', 'life-preserver', 'บริการ & แพ็กเกจ', 'Viewer', 'tenant'],
   ['vendor', 'shop', 'ผู้ขายระบบ', 'Admin', 'vendor', null, 'สำหรับผู้ขาย'],
 ];
 const navVisible = ([page, , , role, f]) => can(role) && (f === 'tenant' ? !!(PRO.info && PRO.info.tenant) : f === 'vendor' ? !!(PRO.info && PRO.info.vendor)
   : f === 'cost' ? feat('cost') && PRO.info && PRO.info.canSeeCost : !f || feat(f));
-window.PRO_MENU = () => NAV.filter(navVisible).map(n => [n[0], n[1], n[2]]);
+// หน้าที่อยู่ใต้เมนู "ตั้งค่าระบบ"
+const SYS_PAGES = ['settings', 'business', 'alertsettings', 'users', 'appearance', 'audit'];
+window.PRO_MENU = () => NAV.filter(n => navVisible(n) && !SYS_PAGES.includes(n[0])).map(n => [n[0], n[1], n[2]]);
+let sysOpen = null; // null = เปิดอัตโนมัติเมื่ออยู่ในหน้าตั้งค่า
+function syncSysMenu() {
+  const sub = $('#sb-sys'), par = $('.sb-parent'); if (!sub || !par) return;
+  const inSys = currentPage === 'system' || SYS_PAGES.includes(currentPage);
+  const open = sysOpen === null ? inSys : sysOpen;
+  sub.classList.toggle('open', open); par.classList.toggle('open', open);
+  par.classList.toggle('active', currentPage === 'system' || (!open && inSys));
+}
+window.addEventListener('hashchange', () => { sysOpen = null; setTimeout(syncSysMenu, 0); });
+document.addEventListener('click', e => {
+  if (!e.target.closest('#sb-sys-caret')) return;
+  e.preventDefault(); e.stopPropagation();
+  sysOpen = !$('#sb-sys').classList.contains('open'); syncSysMenu();
+}, true);
 function buildNav() {
   const nav = $('#sb-nav'); if (!nav) return;
   $$('[data-pro]', nav).forEach(e => e.remove());
@@ -264,6 +281,7 @@ function buildNav() {
     if (page === 'vendor') nav.appendChild(a); else { tail.after(a); tail = a; }
   }
   if (currentPage) $$('[data-page]').forEach(a => a.classList.toggle('active', a.dataset.page === currentPage));
+  syncSysMenu();
 }
 function applyBrand() {
   const t = PRO.info && PRO.info.tenant;
@@ -273,7 +291,7 @@ function applyBrand() {
   if (strong) strong.textContent = b.name || t.name || 'SistersLabStock';
   if (small) small.textContent = `แพ็กเกจ ${t.plan || '-'}`;
   if (b.logo) $$('.sb-brand img').forEach(i => { i.src = b.logo; });
-  if (/^#[0-9a-f]{6}$/i.test(b.color || '')) document.documentElement.style.setProperty('--blue', b.color);
+  if (/^#[0-9a-f]{6}$/i.test(b.color || '') && (PRO.info.accent || 'blue') === 'blue') document.documentElement.style.setProperty('--blue', b.color);
   document.title = (b.name || t.name) + ' · Stock';
 }
 function renderBanner() {
@@ -1023,6 +1041,32 @@ function applyAccent(a) {
   try { localStorage.setItem('stock_accent', a); } catch (e) {}
   if (typeof currentPage !== 'undefined' && currentPage === 'dashboard' && typeof renderChart === 'function') renderChart();
 }
+// ---------------------------------------------------------------- ตั้งค่าระบบ (หน้ารวม) + การแสดงผล
+const SYS_DESC = { settings: 'อัตราการใช้ จุดสั่งซื้อ คลังและหมวดหมู่', business: 'ข้อมูลกิจการ วงเงินอนุมัติ สิทธิ์ดูต้นทุน งบประมาณ',
+  alertsettings: 'อีเมลสรุปแจ้งเตือน ผู้รับ แจ้งเตือนบนมือถือ', users: 'สร้าง แก้ไข ลบบัญชีผู้ใช้ และบทบาท',
+  appearance: 'ขนาดตัวอักษรของบัญชีคุณ และเซ็ตสีแอป', audit: 'ประวัติการใช้งานว่าใครทำอะไร เมื่อไร' };
+addPage('system', 'ตั้งค่าระบบ', 'รวมการตั้งค่าทั้งหมดของระบบ', renderSystem);
+function renderSystem() {
+  const links = $$('#sb-sys a[data-page]').filter(a => !a.classList.contains('hidden'));
+  pageEl('system').innerHTML = `<div class="sys-grid">${links.map(a => `<a class="sys-tile" href="#/${a.dataset.page}"><i class="${esc($('i', a).className)}"></i>
+    <span><strong>${esc(a.textContent.trim())}</strong><small>${SYS_DESC[a.dataset.page] || ''}</small></span></a>`).join('')}</div>`;
+}
+addPage('appearance', 'การแสดงผล', 'ขนาดตัวอักษร · เซ็ตสีแอป', renderAppearance);
+function renderAppearance() {
+  const el = pageEl('appearance'), fs = +document.documentElement.dataset.fs || 3, cur = (PRO.info && PRO.info.accent) || 'blue';
+  el.innerHTML = `<div class="card"><div class="card-head"><h3><i class="bi bi-fonts"></i> ขนาดตัวอักษร</h3><span class="muted small">ตั้งเฉพาะบัญชีของคุณ · ใช้ได้ทุกเครื่อง</span></div>
+      <div class="accent-opts" id="ap-fs" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">${FS_LEVELS.map((t, i) => `<button class="btn btn-ghost${fs === i + 1 ? ' active' : ''}" data-fs="${i + 1}"><span style="font-size:${[0.875, 0.9375, 1, 1.125, 1.25][i]}em;font-weight:700">ก</span> ${t}</button>`).join('')}</div></div>
+    <div class="card" style="margin-top:16px"><div class="card-head"><h3><i class="bi bi-palette"></i> เซ็ตสีแอป</h3><span class="muted small">${can('Admin') ? 'เฉพาะ Admin ตั้งได้ · ใช้กับทุกบัญชีในร้าน' : 'Admin เป็นผู้ตั้ง · ใช้กับทุกบัญชีในร้าน'}</span></div>
+      <div class="accent-opts" id="ap-accent" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${ACCENTS.map(([k, t, c]) => `<button class="btn btn-ghost${cur === k ? ' active' : ''}" data-accent="${k}"${can('Admin') ? '' : ' disabled'}><span class="accent-sw">${c.map(x => `<i style="background:${x}"></i>`).join('')}</span>${t}</button>`).join('')}</div>
+      <div class="small muted" style="margin-top:8px">${can('Admin') ? 'กดเลือกแล้วบันทึกทันที · ผู้ใช้คนอื่นจะเห็นสีใหม่เมื่อเปิดแอปครั้งถัดไป' : 'ติดต่อ Admin หากต้องการเปลี่ยนสี'}</div></div>`;
+  $$('#ap-fs [data-fs]', el).forEach(b => b.onclick = () => { applyFontSize(b.dataset.fs, true); $$('#ap-fs [data-fs]', el).forEach(x => x.classList.toggle('active', x === b)); notify('บันทึกขนาดตัวอักษรของบัญชีคุณแล้ว', 'success'); });
+  if (can('Admin')) $$('#ap-accent [data-accent]', el).forEach(b => b.onclick = async () => {
+    const prev = PRO.info.accent || 'blue', a = b.dataset.accent;
+    applyAccent(a); $$('#ap-accent [data-accent]', el).forEach(x => x.classList.toggle('active', x === b));
+    try { const res = await api('saveProSettings', { accent: a }); if (!res.success) throw new Error(res.message); PRO.info.accent = a; notify('เปลี่ยนเซ็ตสีแอปแล้ว', 'success'); }
+    catch (e) { applyAccent(prev); $$('#ap-accent [data-accent]', el).forEach(x => x.classList.toggle('active', x.dataset.accent === prev)); fail(e); }
+  });
+}
 async function renderBusiness() {
   const el = pageEl('business');
   el.innerHTML = '<div class="empty"><i class="bi bi-hourglass"></i>กำลังโหลด</div>';
@@ -1042,18 +1086,9 @@ async function renderBusiness() {
           ${[['Admin', 'เฉพาะ Admin'], ['Manager', 'Admin และ Manager'], ['Staff', 'Admin, Manager และ Staff'], ['Viewer', 'ทุกคน']].map(([v, t]) => `<option value="${v}" ${s.costRole === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="field"><span>นับเป็น "ของค้างสต็อก" เมื่อไม่มีการเบิก (วัน)</span><input class="input" type="number" min="15" max="730" id="bz-dead" value="${s.deadDays}"></label>` : ''}
       </div></div></div>
-    ${can('Admin') ? `<div class="card" style="margin-top:16px"><div class="card-head"><h3><i class="bi bi-palette"></i> เซ็ตสีแอป</h3><span class="muted small">เฉพาะ Admin · ใช้กับทุกบัญชีในร้าน</span></div>
-      <div class="accent-opts" id="bz-accent" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${ACCENTS.map(([k, t, c]) => `<button class="btn btn-ghost${(PRO.info.accent || 'blue') === k ? ' active' : ''}" data-accent="${k}"><span class="accent-sw">${c.map(x => `<i style="background:${x}"></i>`).join('')}</span>${t}</button>`).join('')}</div>
-      <div class="small muted" style="margin-top:8px">กดเลือกแล้วบันทึกทันที · ผู้ใช้คนอื่นจะเห็นสีใหม่เมื่อเปิดแอปครั้งถัดไป</div></div>` : ''}
     ${can('Admin') ? '<p class="muted small" style="margin:12px 0"><i class="bi bi-bell"></i> การตั้งค่าอีเมลและการแจ้งเตือน ย้ายไปที่เมนู <a href="#/alertsettings">ตั้งค่าแจ้งเตือน</a></p>' : ''}
     <div class="row-gap" style="justify-content:flex-end"><button class="btn btn-ghost" id="bz-bud"><i class="bi bi-piggy-bank"></i> งบประมาณรายหมวด</button><button class="btn btn-primary" id="bz-save"><i class="bi bi-save"></i> บันทึก</button></div>`;
   $('#bz-bud').onclick = editBudgets;
-  $$('#bz-accent [data-accent]').forEach(b => b.onclick = async () => {
-    const prev = PRO.info.accent || 'blue', a = b.dataset.accent;
-    applyAccent(a); $$('#bz-accent [data-accent]').forEach(x => x.classList.toggle('active', x === b));
-    try { const res = await api('saveProSettings', { accent: a }); if (!res.success) throw new Error(res.message); PRO.info.accent = a; notify('เปลี่ยนเซ็ตสีแอปแล้ว', 'success'); }
-    catch (e) { applyAccent(prev); $$('#bz-accent [data-accent]').forEach(x => x.classList.toggle('active', x.dataset.accent === prev)); fail(e); }
-  });
   $('#bz-save').onclick = async () => {
     const d = { company: { name: val('bz-name'), address: val('bz-addr'), taxId: val('bz-tax'), phone: val('bz-phone') } };
     if ($('#bz-limit')) d.approvalLimit = val('bz-limit') || 0;
