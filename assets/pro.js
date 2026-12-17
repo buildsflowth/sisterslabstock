@@ -129,6 +129,7 @@ function renderPanel() {
   const alerts = pendingAlerts().length, ro = reorderList().length;
   p.innerHTML = `<div class="ntf-p-head"><strong>การแจ้งเตือน</strong><div class="row-gap">
       <button class="btn btn-ghost btn-sm" id="np-read" ${NT.unread ? '' : 'disabled'}><i class="bi bi-check2-all"></i> อ่านทั้งหมด</button>
+      <button class="btn btn-ghost btn-sm" id="np-clear" ${NT.items.length ? '' : 'disabled'} title="ลบการแจ้งเตือนทั้งหมดของฉัน"><i class="bi bi-trash3"></i> ล้าง</button>
       <button class="btn btn-ghost btn-sm btn-icon" id="np-set" title="ตั้งค่าการแจ้งเตือน"><i class="bi bi-gear"></i></button></div></div>
     <div class="ntf-p-quick">
       <a href="#/alerts" class="${alerts ? 'warn' : ''}"><i class="bi bi-hourglass-split"></i> อายุสินค้า <b>${alerts}</b></a>
@@ -144,6 +145,12 @@ function renderPanel() {
   $$('.ntf-item', p).forEach(a => a.addEventListener('click', () => togglePanel(false)));
   $$('.ntf-p-quick a', p).forEach(a => a.addEventListener('click', () => togglePanel(false)));
   const rd = $('#np-read'); if (rd) rd.onclick = async () => { await api('markNotificationsRead').catch(() => {}); NT.items.forEach(n => n.read = true); NT.unread = 0; renderBell(); renderPanel(); };
+  const cl = $('#np-clear'); if (cl) cl.onclick = async () => {
+    const r = await Swal.fire({ icon: 'question', title: 'ล้างการแจ้งเตือนทั้งหมด?', text: 'ลบรายการในกล่องแจ้งเตือนของคุณ (ไม่กระทบรายการอายุสินค้า/ต้องสั่งซื้อ)',
+      showCancelButton: true, confirmButtonText: 'ล้าง', cancelButtonText: 'ยกเลิก' });
+    if (!r.isConfirmed) return;
+    try { await api('clearNotifications'); NT.items = []; NT.unread = 0; renderBell(); renderPanel(); } catch (e) { fail(e); }
+  };
   $('#np-set').onclick = () => { togglePanel(false); notifySettings(); };
   const pb = $('#np-push'); if (pb) pb.onclick = () => enablePush();
   const tb = $('#np-test'); if (tb) tb.onclick = async () => { await api('sendTestPush').catch(fail); notify('ส่งการแจ้งเตือนทดสอบแล้ว', 'info', { body: 'ควรเด้งขึ้นที่เครื่องนี้ภายในไม่กี่วินาที' }); setTimeout(pollNotifications, 2500); };
