@@ -164,7 +164,7 @@ const PAGES = {
   reorder: { title: 'สินค้าที่ต้องสั่งซื้อ', sub: 'ยอดคงเหลือต่ำกว่าจุดสั่งซื้อ (Reorder Point)', render: renderReorder },
   count: { title: 'ตรวจนับสต็อก', sub: 'หลักฐานการนับพร้อมรูปถ่าย · ใบนับสต็อก · Stock Card', render: renderCount },
   report: { title: 'รายงานความเคลื่อนไหว', sub: 'รับเข้า–เบิกออกตามช่วงเวลา', render: renderReport },
-  settings: { title: 'ตั้งค่า Stock', sub: 'อัตราการใช้, จุดสั่งซื้อ, คลังและหมวดหมู่', role: 'Admin', render: renderSettings },
+  settings: { title: 'ตั้งค่า Stock', sub: 'อัตราการใช้, จุดสั่งซื้อ, คลังและหมวดหมู่', role: 'Manager', render: renderSettings },
   users: { title: 'ผู้ใช้งาน', sub: 'บัญชีผู้ใช้และประวัติการใช้งาน', role: 'Admin', render: renderUsers },
 };
 let currentPage = null;

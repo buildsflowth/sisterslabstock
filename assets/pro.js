@@ -240,7 +240,7 @@ const NAV = [
   ['approvals', 'patch-check', 'คำขออนุมัติ', 'Staff', 'approval'],
   ['business', 'building-gear', 'ตั้งค่าธุรกิจ', 'Admin', null, '[data-page="settings"]'],
   ['alertsettings', 'bell', 'ตั้งค่าแจ้งเตือน', 'Admin', null, '[data-page="business"]'],
-  ['audit', 'shield-check', 'Audit log', 'Admin', 'audit', '[data-page="users"]'],
+  ['audit', 'shield-check', 'Audit log', 'Manager', 'audit', '[data-page="users"]'],
   ['support', 'life-preserver', 'บริการ & แพ็กเกจ', 'Viewer', 'tenant'],
   ['vendor', 'shop', 'ผู้ขายระบบ', 'Admin', 'vendor', null, 'สำหรับผู้ขาย'],
 ];
@@ -425,7 +425,7 @@ function drawCost() {
           <td class="num">${x.defaultCost ? baht(x.defaultCost) : '<span class="muted">-</span>'}</td><td class="num">${x.lastCost ? baht(x.lastCost) : '<span class="muted">-</span>'}${x.lastCostDate ? `<br><small class="muted">${fmtDate(x.lastCostDate)}</small>` : ''}</td>
           <td class="num">${fmt(x.qty)}</td><td class="num strong">${x.value ? baht(x.value) : (x.qty > 0 ? '<span class="neg small">ไม่มีราคา</span>' : '-')}</td><td>${esc(x.defaultSupplier || '-')}</td>
           <td class="nowrap"><button class="btn btn-ghost btn-sm btn-icon" data-hist="${esc(x.barcode)}" title="ประวัติราคา"><i class="bi bi-clock-history"></i></button>
-            ${can('Admin') ? `<button class="btn btn-ghost btn-sm btn-icon" data-edit="${esc(x.barcode)}" title="แก้ไข"><i class="bi bi-pencil"></i></button>` : ''}</td></tr>`), 'ไม่พบสินค้า');
+            ${can('Manager') ? `<button class="btn btn-ghost btn-sm btn-icon" data-edit="${esc(x.barcode)}" title="แก้ไข"><i class="bi bi-pencil"></i></button>` : ''}</td></tr>`), 'ไม่พบสินค้า');
       $$('[data-edit]', el).forEach(b => b.onclick = () => editProductInfo(M.items.find(x => x.barcode === b.dataset.edit)));
       $$('[data-hist]', el).forEach(b => b.onclick = () => priceHistory(M.items.find(x => x.barcode === b.dataset.hist)));
     };
@@ -862,7 +862,7 @@ function drawProducts() {
   const orphans = (S.reorderPoints || []).filter(r => !known.has(normName(r.name))).map(r => r.name);
   $('#pl-sum').innerHTML = `${all.length} รายการ (ตามชื่อ) · ${S.products.length} บาร์โค้ด${dups ? ` · <span class="warn-t"><i class="bi bi-exclamation-triangle"></i> ${dups} ชื่อที่คล้ายกัน อาจเป็นสินค้าเดียวกัน</span>` : ''}
     ${orphans.length ? `<div class="hint" style="margin-top:8px"><i class="bi bi-info-circle"></i> มีจุดสั่งซื้อที่ตั้งไว้กับชื่อที่ไม่มีสินค้าแล้ว ${orphans.length} รายการ: <b>${orphans.map(esc).join(', ')}</b>
-      ${can('Admin') ? ` <button class="btn btn-ghost btn-sm" id="pl-clean"><i class="bi bi-trash3"></i> ลบออก</button>` : ''}</div>` : ''}`;
+      ${can('Manager') ? ` <button class="btn btn-ghost btn-sm" id="pl-clean"><i class="bi bi-trash3"></i> ลบออก</button>` : ''}</div>` : ''}`;
   const cb = $('#pl-clean');
   if (cb) cb.onclick = async () => {
     const c = await Swal.fire({ icon: 'warning', title: 'ลบจุดสั่งซื้อที่ไม่มีสินค้า?', html: orphans.map(esc).join('<br>'), showCancelButton: true, confirmButtonText: 'ลบ', cancelButtonText: 'ยกเลิก' });
@@ -874,7 +874,7 @@ function drawProducts() {
         ${x.similar.length ? `<small class="warn-t"><i class="bi bi-exclamation-triangle"></i> คล้ายกับ: ${x.similar.map(esc).join(', ')}</small>` : ''}</td>
       <td>${esc([...x.cats].join(', ') || '-')}</td><td class="num"><button class="link" data-codes="${esc(x.key)}">${x.codes.length}</button></td><td class="num">${x.lots}</td>
       <td class="num strong">${fmt(x.qty)}</td><td class="num">${x.rop ? fmt(x.rop) : '-'}</td>
-      <td class="nowrap">${can('Admin') ? `<button class="btn btn-ghost btn-sm" data-ren="${esc(x.key)}"><i class="bi bi-pencil"></i> แก้ชื่อ</button>` : ''}</td></tr>`), 'ไม่พบสินค้า');
+      <td class="nowrap">${can('Manager') ? `<button class="btn btn-ghost btn-sm" data-ren="${esc(x.key)}"><i class="bi bi-pencil"></i> แก้ชื่อ</button>` : ''}</td></tr>`), 'ไม่พบสินค้า');
   const find = k => rows.find(x => x.key === k);
   $$('[data-codes]', $('#pl-body')).forEach(b => b.onclick = async () => {
     const x = find(b.dataset.codes);
@@ -966,7 +966,7 @@ async function renderApprovals() {
 }
 
 // ---------------------------------------------------------------- 7) Audit log
-addPage('audit', 'Audit log', 'บันทึกการกระทำทั้งหมดในระบบ — ใคร ทำอะไร เมื่อไหร่', renderAudit, 'Admin');
+addPage('audit', 'Audit log', 'บันทึกการกระทำทั้งหมดในระบบ — ใคร ทำอะไร เมื่อไหร่', renderAudit, 'Manager');
 const AU = { data: null };
 const AUDIT_EXTRA = { save_batch: 'บันทึกรับ/เบิก', transfer: 'โอนย้ายคลัง', save_po: 'บันทึกใบสั่งซื้อ', po_status: 'เปลี่ยนสถานะ PO', save_supplier: 'บันทึกผู้จำหน่าย', delete_supplier: 'ลบผู้จำหน่าย',
   approval_request: 'ส่งคำขออนุมัติ', approval_approve: 'อนุมัติคำขอ', approval_reject: 'ไม่อนุมัติคำขอ', product_info: 'แก้ไขข้อมูล/ราคาสินค้า', save_pro_settings: 'ตั้งค่าธุรกิจ' };
