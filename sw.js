@@ -1,6 +1,6 @@
 // Service Worker: เธ—เธณเนเธซเนเธ•เธดเธ”เธ•เธฑเนเธเน€เธเนเธเนเธญเธเนเธ”เน เน€เธเธดเธ”เธซเธเนเธฒเนเธญเธเนเธ”เนเน€เธฃเนเธง/เน€เธเธดเธ”เนเธ”เนเนเธกเนเน€เธเนเธ•เธซเธฅเธธเธ”เธเธฑเนเธงเธเธฃเธฒเธง เนเธฅเธฐเธฃเธฑเธเธเธฒเธฃเนเธเนเธเน€เธ•เธทเธญเธ (Web Push)
 // เธเนเธญเธกเธนเธฅเธชเธ•เนเธญเธ (/api/...) เธเธฐเธ”เธถเธเธเธฒเธเน€เธเธดเธฃเนเธเน€เธงเธญเธฃเนเน€เธชเธกเธญ เนเธกเนเน€เธเนเธเนเธเธ
-const VERSION = 'v14';
+const VERSION = 'v15';
 const SHELL = `shell-${VERSION}`;
 const CDN = `cdn-${VERSION}`;
 const SHELL_FILES = ['./', './index.html', './config.js', './assets/app.css', './assets/app.js', './assets/pro.css', './assets/pro.js', './manifest.webmanifest',
@@ -25,7 +25,8 @@ self.addEventListener('fetch', e => {
   if (url.origin === self.location.origin) {
     if (url.pathname.includes('/api/')) return;               // เธเนเธญเธกเธนเธฅเธเธฃเธดเธ: เนเธกเนเนเธเธ
     // เธซเธเนเธฒเนเธญเธ: เนเธเนเธเธญเธเนเธซเธกเนเธเธฒเธเน€เธเธดเธฃเนเธเน€เธงเธญเธฃเนเธเนเธญเธ เธ–เนเธฒเธญเธญเธเนเธฅเธเนเนเธเนเธเธญเธเนเธเนเธเธ
-    e.respondWith(fetch(req).then(res => {
+    // cache:'no-cache' = ถามเซิร์ฟเวอร์ทุกครั้ง ไม่ใช้แคช HTTP ของเบราว์เซอร์ (github.io แคชไว้ 10 นาที ทำให้ไม่เห็นเวอร์ชันใหม่)
+    e.respondWith(fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(SHELL).then(c => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('./'))));
