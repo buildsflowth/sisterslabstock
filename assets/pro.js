@@ -1012,8 +1012,11 @@ function drawAudit() {
 // ---------------------------------------------------------------- 8) ตั้งค่าธุรกิจ
 addPage('business', 'ตั้งค่าธุรกิจ', 'ข้อมูลกิจการ · วงเงินอนุมัติ · สิทธิ์ดูต้นทุน · งบประมาณ · ของค้างสต็อก', renderBusiness, 'Manager');
 // ธีมสีแอป (Admin ตั้ง · ทุกบัญชีในร้านเห็นเหมือนกัน)
-const ACCENTS = [['blue', 'น้ำเงิน (ค่าเริ่มต้น)', '#2b5486'], ['pink', 'ชมพู', '#b23a6f'], ['green', 'เขียวมรกต', '#2f7356'], ['purple', 'ม่วง', '#5b4a9b'],
-  ['teal', 'ฟ้าอมเขียว', '#1f6f7a'], ['gold', 'น้ำตาลทอง', '#8a6420'], ['charcoal', 'ดำเทา', '#33363c']];
+// [key, ชื่อ, [พื้นหลัง, แถบเมนู, สีหลัก, สีรอง]]
+const ACCENTS = [['pink', 'ชมพู-ฟ้า-ขาว (มินิมอล)', ['#fbf8fa', '#eef6fc', '#c04a7a', '#3a86bd']], ['blue', 'คลาสสิก น้ำเงิน-เบจ (เดิม)', ['#f4f1eb', '#17191c', '#2b5486', '#9c4a33']],
+  ['teal', 'ฟ้าทะเล-ขาว', ['#f4f8fb', '#12324f', '#2f6fa8', '#d0743f']], ['green', 'มิ้นท์-ขาว', ['#f4f9f7', '#e6f3ed', '#2c8166', '#c2606a']],
+  ['purple', 'ลาเวนเดอร์', ['#f8f6fc', '#2a2140', '#6a55b5', '#c45a8a']], ['peach', 'พีช-ครีม', ['#fdf7f2', '#fff1e7', '#c3653a', '#3f8486']],
+  ['gold', 'เบจ-ทอง', ['#f6f1e7', '#2b241a', '#8a6420', '#9c4a33']], ['charcoal', 'ขาว-ดำ มินิมอล', ['#f5f5f4', '#ffffff', '#26272b', '#8a5a44']]];
 function applyAccent(a) {
   if (!ACCENTS.some(x => x[0] === a)) a = 'blue';
   document.documentElement.dataset.accent = a;
@@ -1039,8 +1042,8 @@ async function renderBusiness() {
           ${[['Admin', 'เฉพาะ Admin'], ['Manager', 'Admin และ Manager'], ['Staff', 'Admin, Manager และ Staff'], ['Viewer', 'ทุกคน']].map(([v, t]) => `<option value="${v}" ${s.costRole === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="field"><span>นับเป็น "ของค้างสต็อก" เมื่อไม่มีการเบิก (วัน)</span><input class="input" type="number" min="15" max="730" id="bz-dead" value="${s.deadDays}"></label>` : ''}
       </div></div></div>
-    ${can('Admin') ? `<div class="card" style="margin-top:16px"><div class="card-head"><h3><i class="bi bi-palette"></i> ธีมสีแอป</h3><span class="muted small">เฉพาะ Admin · ใช้กับทุกบัญชีในร้าน</span></div>
-      <div class="accent-opts" id="bz-accent" style="grid-template-columns:repeat(auto-fill,minmax(170px,1fr))">${ACCENTS.map(([k, t, c]) => `<button class="btn btn-ghost${(PRO.info.accent || 'blue') === k ? ' active' : ''}" data-accent="${k}"><span class="accent-dot" style="background:${c}"></span>${t}</button>`).join('')}</div>
+    ${can('Admin') ? `<div class="card" style="margin-top:16px"><div class="card-head"><h3><i class="bi bi-palette"></i> เซ็ตสีแอป</h3><span class="muted small">เฉพาะ Admin · ใช้กับทุกบัญชีในร้าน</span></div>
+      <div class="accent-opts" id="bz-accent" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${ACCENTS.map(([k, t, c]) => `<button class="btn btn-ghost${(PRO.info.accent || 'blue') === k ? ' active' : ''}" data-accent="${k}"><span class="accent-sw">${c.map(x => `<i style="background:${x}"></i>`).join('')}</span>${t}</button>`).join('')}</div>
       <div class="small muted" style="margin-top:8px">กดเลือกแล้วบันทึกทันที · ผู้ใช้คนอื่นจะเห็นสีใหม่เมื่อเปิดแอปครั้งถัดไป</div></div>` : ''}
     ${can('Admin') ? '<p class="muted small" style="margin:12px 0"><i class="bi bi-bell"></i> การตั้งค่าอีเมลและการแจ้งเตือน ย้ายไปที่เมนู <a href="#/alertsettings">ตั้งค่าแจ้งเตือน</a></p>' : ''}
     <div class="row-gap" style="justify-content:flex-end"><button class="btn btn-ghost" id="bz-bud"><i class="bi bi-piggy-bank"></i> งบประมาณรายหมวด</button><button class="btn btn-primary" id="bz-save"><i class="bi bi-save"></i> บันทึก</button></div>`;
@@ -1048,7 +1051,7 @@ async function renderBusiness() {
   $$('#bz-accent [data-accent]').forEach(b => b.onclick = async () => {
     const prev = PRO.info.accent || 'blue', a = b.dataset.accent;
     applyAccent(a); $$('#bz-accent [data-accent]').forEach(x => x.classList.toggle('active', x === b));
-    try { const res = await api('saveProSettings', { accent: a }); if (!res.success) throw new Error(res.message); PRO.info.accent = a; notify('เปลี่ยนธีมสีแอปแล้ว', 'success'); }
+    try { const res = await api('saveProSettings', { accent: a }); if (!res.success) throw new Error(res.message); PRO.info.accent = a; notify('เปลี่ยนเซ็ตสีแอปแล้ว', 'success'); }
     catch (e) { applyAccent(prev); $$('#bz-accent [data-accent]').forEach(x => x.classList.toggle('active', x.dataset.accent === prev)); fail(e); }
   });
   $('#bz-save').onclick = async () => {
