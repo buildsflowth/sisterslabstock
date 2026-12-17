@@ -452,6 +452,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .role-cards input:focus-visible + span { outline: 2px solid var(--blue); }
 .users-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; }
 .r-Admin { color: var(--crit); background: var(--crit-bg); }
+.r-Manager { color: var(--ok); background: var(--ok-bg, #e6f1ea); }
 .r-Staff { color: var(--blue); background: var(--blue-50); }
 .r-Viewer { color: var(--beige-ink); background: var(--beige); }
 .tag-list { display: flex; flex-wrap: wrap; gap: 8px; }

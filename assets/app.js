@@ -1799,14 +1799,23 @@ async function renderUsers() {
     $('#us-table').innerHTML = `<div class="table-wrap"><table class="tbl"><thead><tr><th>ผู้ใช้</th><th>บทบาท</th><th>แจ้งเตือน</th><th></th></tr></thead><tbody>
       ${users.map((u, i) => `<tr><td><div style="display:flex;gap:10px;align-items:center">${avatarHtml(u.displayName, u.avatar, 30)}<div><strong>${esc(u.displayName)}</strong><div class="small muted">${u.email ? esc(u.email) : '<span style="color:#a53c33">ยังไม่มีอีเมล</span>'}</div></div></div></td>
         <td><span class="badge plain r-${esc(u.role)}">${esc(u.role)}</span></td><td>${u.emailAlert === 'Yes' ? '<i class="bi bi-bell-fill" style="color:var(--ok)"></i>' : '<i class="bi bi-bell-slash muted"></i>'}</td>
-        <td class="right"><button class="btn btn-ghost btn-sm" data-edit-user="${i}" title="แก้ไขผู้ใช้"><i class="bi bi-pencil-square"></i> แก้ไข</button></td></tr>`).join('')}</tbody></table></div>`;
+        <td class="right nowrap"><button class="btn btn-ghost btn-sm" data-edit-user="${i}" title="แก้ไขผู้ใช้"><i class="bi bi-pencil-square"></i> แก้ไข</button>${u.username === S.session.username ? '' : ` <button class="btn btn-danger-ghost btn-sm btn-icon" data-del-user="${i}" title="ลบผู้ใช้"><i class="bi bi-trash3"></i></button>`}</td></tr>`).join('')}</tbody></table></div>`;
   } catch (e) { $('#us-table').innerHTML = empty(e.message); }
   renderUserLog();
 }
 $('#us-table').addEventListener('click', e => {
   const b = e.target.closest('[data-edit-user]');
   if (b && usList[b.dataset.editUser]) editUser(usList[b.dataset.editUser]);
+  const d = e.target.closest('[data-del-user]');
+  if (d && usList[d.dataset.delUser]) deleteUser(usList[d.dataset.delUser]);
 });
+async function deleteUser(u) {
+  const c = await Swal.fire({ icon: 'warning', title: 'ลบผู้ใช้นี้?',
+    html: `<b>${esc(u.displayName)}</b> (${esc(u.email || u.username)}) · ${esc(u.role)}<div class="small muted" style="margin-top:8px">บัญชีจะเข้าสู่ระบบไม่ได้อีก และถูกออกจากระบบทันที · ประวัติเอกสารที่ผู้ใช้นี้บันทึกไว้ยังอยู่ครบ · ลบแล้วกู้คืนไม่ได้</div>`,
+    showCancelButton: true, confirmButtonText: 'ลบผู้ใช้', cancelButtonText: 'ยกเลิก', confirmButtonColor: '#a53c33', focusCancel: true });
+  if (!c.isConfirmed) return;
+  try { const res = await api('deleteUser', u.username); if (!res.success) return Swal.fire({ icon: 'error', title: res.message }); toast(res.message); renderUsers(); } catch (e) { fail(e); }
+}
 async function editUser(u) {
   const isMe = u.username === S.session.username;
   const r = await Swal.fire({
