@@ -14,7 +14,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="SistersLabStock">
   <script>
-    try { document.documentElement.dataset.theme = localStorage.getItem('stock_theme') || 'light'; } catch (e) {}
+    try { var d = document.documentElement; d.dataset.theme = localStorage.getItem('stock_theme') || 'light';
+      d.dataset.fs = localStorage.getItem('stock_fs') || '3'; d.dataset.accent = localStorage.getItem('stock_accent') || 'blue'; } catch (e) {}
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
