@@ -1024,11 +1024,13 @@ async function renderBusiness() {
     <div class="card"><div class="card-head"><h3><i class="bi bi-envelope"></i> อีเมลสรุปแจ้งเตือน</h3><span class="muted small">ส่งถึงผู้ใช้ที่เปิด "รับแจ้งเตือนทางอีเมล"</span></div>
       <div class="form-grid g2">
         <label class="field"><span>ความถี่</span><select class="select" id="bz-mfreq">${[['daily', 'ทุกวัน'], ['weekly', 'ทุกวันจันทร์'], ['off', 'ปิด']].map(([v, t]) => `<option value="${v}" ${s.mailFreq === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-        <label class="field"><span>แจ้งล็อตที่จะหมดอายุภายใน</span><select class="select" id="bz-mdays">${[30, 60, 90, 180, 365].map(v => `<option value="${v}" ${Number(s.mailDays) === v ? 'selected' : ''}>${v} วัน</option>`).join('')}</select></label>
+        <div class="field"><span>แจ้งล็อตตามสถานะ</span><div id="bz-mst" style="display:flex;flex-wrap:wrap;gap:6px 14px;padding-top:6px">
+          ${[['Expired', 'หมดอายุแล้ว'], ['Critical', 'วิกฤต ≤30 วัน'], ['Near Expiry', 'ใกล้หมดอายุ 31–90'], ['Warning', 'เฝ้าระวัง 91–180']].map(([v, t]) =>
+            `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" value="${v}" ${(s.mailStatuses || []).includes(v) ? 'checked' : ''}> ${t}</label>`).join('')}</div></div>
       </div>
       <label class="field" style="margin-top:8px"><span>อีเมลรับแจ้งเตือนเพิ่มเติม (คั่นด้วยจุลภาค · ไม่ต้องมีบัญชีในระบบ)</span>
         <input class="input" id="bz-mextra" value="${esc(s.mailExtra || '')}" placeholder="purchasing@clinic.com, owner@clinic.com"></label>
-      <p class="muted small" style="margin:8px 0">ผู้ใช้แต่ละคนตั้ง "อีเมลรับแจ้งเตือน" แยกจากอีเมลเข้าสู่ระบบได้ที่เมนูบัญชี → อีเมล & การแจ้งเตือน<br>มีรายการ: หมดอายุแล้ว · ใกล้หมดอายุ · ต่ำกว่าจุดสั่งซื้อ · PO เลยกำหนด — ส่งเฉพาะวันที่มีเรื่องต้องแจ้ง
+      <p class="muted small" style="margin:8px 0">ผู้ใช้แต่ละคนตั้ง "อีเมลรับแจ้งเตือน" แยกจากอีเมลเข้าสู่ระบบได้ที่เมนูบัญชี → อีเมล & การแจ้งเตือน<br>มีรายการ: ล็อตตามสถานะที่เลือก · ต่ำกว่าจุดสั่งซื้อ · PO เลยกำหนด — ส่งเฉพาะวันที่มีเรื่องต้องแจ้ง<br>ล็อตจะแจ้งซ้ำจนกว่าจะกด "รับทราบ" หรือ "จัดการ" ในหน้าแจ้งเตือนอายุสินค้า (รับทราบแล้ว ถ้าสถานะเลื่อนขั้นจะแจ้งใหม่)
         ${s.mailConfigured ? '' : '<br><b style="color:var(--danger,#a53c33)">ระบบยังไม่ได้ตั้งค่าผู้ให้บริการส่งอีเมล</b>'}
         ${s.mailLast ? `<br>ส่งล่าสุด ${esc(fmtTs(s.mailLast.ts))}${s.mailLast.test ? ' (ทดสอบ)' : ''}: สำเร็จ ${s.mailLast.sent}/${s.mailLast.total}${s.mailLast.error ? ` · <span style="color:#a53c33">${esc(s.mailLast.error)}</span>` : ''}` : ''}</p>
       <button class="btn btn-ghost" id="bz-mtest"><i class="bi bi-send"></i> ส่งตัวอย่างถึงอีเมลของฉัน</button></div>
@@ -1040,7 +1042,8 @@ async function renderBusiness() {
   };
   $('#bz-save').onclick = async () => {
     const d = { company: { name: val('bz-name'), address: val('bz-addr'), taxId: val('bz-tax'), phone: val('bz-phone') } };
-    d.mailFreq = val('bz-mfreq'); d.mailDays = val('bz-mdays'); d.mailExtra = val('bz-mextra');
+    d.mailFreq = val('bz-mfreq'); d.mailExtra = val('bz-mextra');
+    d.mailStatuses = [...document.querySelectorAll('#bz-mst input:checked')].map(x => x.value);
     if ($('#bz-limit')) d.approvalLimit = val('bz-limit') || 0;
     if ($('#bz-cost')) { d.costRole = val('bz-cost'); d.deadDays = val('bz-dead'); }
     try { if (okMsg(await api('saveProSettings', d))) { PRO.info = await api('getAppInfo'); buildNav(); } } catch (e) { fail(e); }
