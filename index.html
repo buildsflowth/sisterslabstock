@@ -85,8 +85,8 @@
       <a href="#/count" data-page="count"><i class="bi bi-clipboard-check"></i><span>ตรวจนับสต็อก</span></a>
       <div class="sb-group">รายงาน</div>
       <a href="#/report" data-page="report"><i class="bi bi-bar-chart-line"></i><span>รายงานความเคลื่อนไหว</span></a>
-      <div class="sb-group" data-role="Admin">ผู้ดูแลระบบ</div>
-      <a href="#/settings" data-page="settings" data-role="Admin"><i class="bi bi-sliders"></i><span>ตั้งค่า Stock</span></a>
+      <div class="sb-group" data-role="Manager">ผู้ดูแลระบบ</div>
+      <a href="#/settings" data-page="settings" data-role="Manager"><i class="bi bi-sliders"></i><span>ตั้งค่า Stock</span></a>
       <a href="#/users" data-page="users" data-role="Admin"><i class="bi bi-people"></i><span>ผู้ใช้งาน</span></a>
     </nav>
     <div class="sb-foot">
@@ -463,6 +463,7 @@
               <div class="field"><span>บทบาท</span>
                 <div class="role-cards" id="us-role">
                   <label><input type="radio" name="role" value="Admin"><span><strong>Admin</strong><small>ใช้ได้ทุกเมนู</small></span></label>
+                  <label><input type="radio" name="role" value="Manager"><span><strong>Manager</strong><small>ผู้จัดการ: อนุมัติ จัดซื้อ ตั้งค่า Stock</small></span></label>
                   <label><input type="radio" name="role" value="Staff" checked><span><strong>Staff</strong><small>รับเข้า/เบิกออก ได้</small></span></label>
                   <label><input type="radio" name="role" value="Viewer"><span><strong>Viewer</strong><small>ดูข้อมูลอย่างเดียว</small></span></label>
                 </div>
