@@ -238,9 +238,9 @@ const NAV = [
   ['purchase', 'truck', 'จัดซื้อ / ผู้จำหน่าย', 'Viewer', 'po', null, 'จัดซื้อและต้นทุน'],
   ['cost', 'cash-coin', 'ต้นทุน & มูลค่าสต็อก', 'Viewer', 'cost'],
   ['approvals', 'patch-check', 'คำขออนุมัติ', 'Staff', 'approval'],
-  ['business', 'building-gear', 'ตั้งค่าธุรกิจ', 'Admin', null, '[data-page="settings"]'],
+  ['business', 'building-gear', 'ตั้งค่าธุรกิจ', 'Manager', null, '[data-page="settings"]'],
   ['alertsettings', 'bell', 'ตั้งค่าแจ้งเตือน', 'Admin', null, '[data-page="business"]'],
-  ['audit', 'shield-check', 'Audit log', 'Manager', 'audit', '[data-page="users"]'],
+  ['audit', 'shield-check', 'Audit log', 'Admin', 'audit', '[data-page="users"]'],
   ['support', 'life-preserver', 'บริการ & แพ็กเกจ', 'Viewer', 'tenant'],
   ['vendor', 'shop', 'ผู้ขายระบบ', 'Admin', 'vendor', null, 'สำหรับผู้ขาย'],
 ];
@@ -405,7 +405,7 @@ function drawCost() {
           <td class="num"><b class="${x.coverDays <= 14 ? 'neg' : x.coverDays <= 30 ? 'warn-t' : ''}">${fmt(x.coverDays)} วัน</b></td></tr>`), 'ยังไม่มีข้อมูลการใช้')}</div></div>`;
   } else if (CO.tab === 'budget') {
     const m = new Date().toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
-    el.innerHTML = `<div class="card"><div class="card-head"><h3>งบประมาณการใช้รายเดือนตามหมวด — ${m}</h3>${can('Admin') ? '<button class="btn btn-ghost btn-sm" id="co-bud"><i class="bi bi-pencil"></i> ตั้งงบประมาณ</button>' : ''}</div>
+    el.innerHTML = `<div class="card"><div class="card-head"><h3>งบประมาณการใช้รายเดือนตามหมวด — ${m}</h3>${can('Manager') ? '<button class="btn btn-ghost btn-sm" id="co-bud"><i class="bi bi-pencil"></i> ตั้งงบประมาณ</button>' : ''}</div>
       ${c.budget.length ? c.budget.map(b => { const over = b.budget > 0 && b.used > b.budget, warnB = b.budget > 0 && b.used > b.budget * 0.8;
         return `<div class="pro-row budget"><span>${esc(b.category)}</span><b class="${over ? 'neg' : ''}">${baht(b.used)} <small class="muted">/ ${b.budget ? baht(b.budget) : 'ไม่ได้ตั้งงบ'}</small></b>
           ${b.budget ? bar(b.used, b.budget, over ? 'var(--crit)' : warnB ? 'var(--warn)' : 'var(--ok)') : '<div class="pbar"></div>'}
@@ -942,7 +942,7 @@ async function renderApprovals() {
       : `<button class="btn btn-danger-ghost" data-cancel="${i.id}">ยกเลิกคำขอ</button>`}</div></div>`;
   const todo = can('Manager') ? await managerTodo(pend.length, a.pendingPo.length) : '';
   el.innerHTML = `${todo}${lim ? `<p class="hint"><i class="bi bi-info-circle"></i> การเบิกของ Staff ที่มีมูลค่าเกิน <b>${baht(lim)}</b> ต่อเอกสาร ต้องให้ผู้จัดการหรือผู้ดูแลอนุมัติก่อนตัดสต็อก</p>`
-      : `<p class="hint"><i class="bi bi-info-circle"></i> ยังไม่ได้ตั้งวงเงินอนุมัติการเบิก ${can('Admin') ? '— ตั้งได้ที่ <a href="#/business">ตั้งค่าธุรกิจ</a>' : ''}</p>`}
+      : `<p class="hint"><i class="bi bi-info-circle"></i> ยังไม่ได้ตั้งวงเงินอนุมัติการเบิก ${can('Manager') ? '— ตั้งได้ที่ <a href="#/business">ตั้งค่าธุรกิจ</a>' : ''}</p>`}
     <h3 class="sec-title">รอดำเนินการ (${pend.length + a.pendingPo.length})</h3>
     ${pend.map(card).join('')}
     ${a.pendingPo.length ? `<div class="card p0"><div class="card-head pad"><h3>ใบสั่งซื้อรออนุมัติ</h3></div>${table([['เลขที่'], ['วันที่'], ['ผู้จำหน่าย'], ['ผู้สร้าง']],
@@ -966,7 +966,7 @@ async function renderApprovals() {
 }
 
 // ---------------------------------------------------------------- 7) Audit log
-addPage('audit', 'Audit log', 'บันทึกการกระทำทั้งหมดในระบบ — ใคร ทำอะไร เมื่อไหร่', renderAudit, 'Manager');
+addPage('audit', 'Audit log', 'บันทึกการกระทำทั้งหมดในระบบ — ใคร ทำอะไร เมื่อไหร่', renderAudit, 'Admin');
 const AU = { data: null };
 const AUDIT_EXTRA = { save_batch: 'บันทึกรับ/เบิก', transfer: 'โอนย้ายคลัง', save_po: 'บันทึกใบสั่งซื้อ', po_status: 'เปลี่ยนสถานะ PO', save_supplier: 'บันทึกผู้จำหน่าย', delete_supplier: 'ลบผู้จำหน่าย',
   approval_request: 'ส่งคำขออนุมัติ', approval_approve: 'อนุมัติคำขอ', approval_reject: 'ไม่อนุมัติคำขอ', product_info: 'แก้ไขข้อมูล/ราคาสินค้า', save_pro_settings: 'ตั้งค่าธุรกิจ' };
@@ -1009,7 +1009,7 @@ function drawAudit() {
 }
 
 // ---------------------------------------------------------------- 8) ตั้งค่าธุรกิจ
-addPage('business', 'ตั้งค่าธุรกิจ', 'ข้อมูลกิจการ · วงเงินอนุมัติ · สิทธิ์ดูต้นทุน · งบประมาณ · ของค้างสต็อก', renderBusiness, 'Admin');
+addPage('business', 'ตั้งค่าธุรกิจ', 'ข้อมูลกิจการ · วงเงินอนุมัติ · สิทธิ์ดูต้นทุน · งบประมาณ · ของค้างสต็อก', renderBusiness, 'Manager');
 async function renderBusiness() {
   const el = pageEl('business');
   el.innerHTML = '<div class="empty"><i class="bi bi-hourglass"></i>กำลังโหลด</div>';
@@ -1024,12 +1024,12 @@ async function renderBusiness() {
     <div class="card"><div class="card-head"><h3><i class="bi bi-sliders"></i> การควบคุม</h3></div>
       <div class="form-grid">
         ${feat('approval') ? `<label class="field"><span>วงเงินที่ต้องขออนุมัติการเบิก (บาท/เอกสาร)</span><input class="input" type="number" min="0" step="any" id="bz-limit" value="${s.approvalLimit || ''}" placeholder="0 = ไม่ต้องขออนุมัติ">
-          <small class="muted">Staff เบิกมูลค่าเกินนี้ → ส่งคำขอให้ Admin อนุมัติก่อนตัดสต็อก</small></label>` : ''}
+          <small class="muted">Staff เบิกมูลค่าเกินนี้ → ส่งคำขอให้ Admin/ผู้จัดการ อนุมัติก่อนตัดสต็อก</small></label>` : ''}
         ${feat('cost') ? `<label class="field"><span>ผู้ที่ดูต้นทุน/มูลค่าสต็อกได้</span><select class="select" id="bz-cost">
           ${[['Admin', 'เฉพาะ Admin'], ['Manager', 'Admin และ Manager'], ['Staff', 'Admin, Manager และ Staff'], ['Viewer', 'ทุกคน']].map(([v, t]) => `<option value="${v}" ${s.costRole === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="field"><span>นับเป็น "ของค้างสต็อก" เมื่อไม่มีการเบิก (วัน)</span><input class="input" type="number" min="15" max="730" id="bz-dead" value="${s.deadDays}"></label>` : ''}
       </div></div></div>
-    <p class="muted small" style="margin:12px 0"><i class="bi bi-bell"></i> การตั้งค่าอีเมลและการแจ้งเตือน ย้ายไปที่เมนู <a href="#/alertsettings">ตั้งค่าแจ้งเตือน</a></p>
+    ${can('Admin') ? '<p class="muted small" style="margin:12px 0"><i class="bi bi-bell"></i> การตั้งค่าอีเมลและการแจ้งเตือน ย้ายไปที่เมนู <a href="#/alertsettings">ตั้งค่าแจ้งเตือน</a></p>' : ''}
     <div class="row-gap" style="justify-content:flex-end"><button class="btn btn-ghost" id="bz-bud"><i class="bi bi-piggy-bank"></i> งบประมาณรายหมวด</button><button class="btn btn-primary" id="bz-save"><i class="bi bi-save"></i> บันทึก</button></div>`;
   $('#bz-bud').onclick = editBudgets;
   $('#bz-save').onclick = async () => {
