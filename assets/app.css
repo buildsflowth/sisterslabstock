@@ -72,7 +72,7 @@
 html, body { margin: 0; }
 body {
   font-family: var(--font);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.55;
   color: var(--ink);
   background: var(--bg);
@@ -565,3 +565,29 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .last-none { color: var(--crit); }
 .tbl tr.counted td { background: var(--blue-50); }
 @media (max-width: 640px) { .cnt-input { width: 76px; } .kpis.kpis-sm { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---------- ขนาดตัวอักษร (ตั้งได้ทุกบัญชี) ---------- */
+html[data-fs="1"] { font-size: 87.5%; }
+html[data-fs="2"] { font-size: 93.75%; }
+html[data-fs="4"] { font-size: 112.5%; }
+html[data-fs="5"] { font-size: 125%; }
+/* กันการ์ด/ตารางดันหน้าจอล้นบนมือถือ */
+.grid-2 > *, .grid-3 > *, .grid-4 > *, .form-grid > * { min-width: 0; }
+
+/* ---------- ธีมสีแอป (Admin ตั้ง ใช้ทั้งร้าน) ---------- */
+:root[data-accent="pink"] { --blue: #b23a6f; --blue-600: #8f2b58; --blue-50: #fbeef4; --blue-100: #f3d3e2; }
+:root[data-accent="green"] { --blue: #2f7356; --blue-600: #235a43; --blue-50: #e9f3ee; --blue-100: #cfe5da; }
+:root[data-accent="purple"] { --blue: #5b4a9b; --blue-600: #463880; --blue-50: #f0edf9; --blue-100: #dcd5f0; }
+:root[data-accent="teal"] { --blue: #1f6f7a; --blue-600: #175660; --blue-50: #e8f4f5; --blue-100: #cbe5e8; }
+:root[data-accent="gold"] { --blue: #8a6420; --blue-600: #6e4f18; --blue-50: #f7f0e1; --blue-100: #ecdcb8; }
+:root[data-accent="charcoal"] { --blue: #33363c; --blue-600: #1f2125; --blue-50: #eef0f2; --blue-100: #d9dce0; }
+:root[data-theme="dark"][data-accent="pink"] { --blue: #e58db3; --blue-600: #efa9c7; --blue-50: #33202a; --blue-100: #4a2a3a; }
+:root[data-theme="dark"][data-accent="green"] { --blue: #7fc3a3; --blue-600: #9fd3ba; --blue-50: #1b2a24; --blue-100: #243b31; }
+:root[data-theme="dark"][data-accent="purple"] { --blue: #a998e0; --blue-600: #bfb2ea; --blue-50: #241f35; --blue-100: #322a4b; }
+:root[data-theme="dark"][data-accent="teal"] { --blue: #74c0c9; --blue-600: #98d2d9; --blue-50: #1a2a2d; --blue-100: #22393d; }
+:root[data-theme="dark"][data-accent="gold"] { --blue: #d6b06a; --blue-600: #e2c48d; --blue-50: #2d261a; --blue-100: #3e3423; }
+:root[data-theme="dark"][data-accent="charcoal"] { --blue: #c9ccd1; --blue-600: #e0e2e5; --blue-50: #24272b; --blue-100: #303439; }
+.fs-opts, .accent-opts { display: grid; gap: 8px; }
+.fs-opts button, .accent-opts button { display: flex; align-items: center; gap: 10px; justify-content: flex-start; text-align: left; }
+.fs-opts button.active, .accent-opts button.active { border-color: var(--blue); background: var(--blue-50); color: var(--blue); font-weight: 600; }
+.accent-dot { width: 22px; height: 22px; border-radius: 50%; flex: none; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }

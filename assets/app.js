@@ -336,6 +336,7 @@ function openAccountMenu() {
         <button class="btn btn-ghost btn-block" id="am-photo"><i class="bi bi-person-bounding-box"></i> ${s.avatar ? 'เปลี่ยนรูปโปรไฟล์' : 'เพิ่มรูปโปรไฟล์'}</button>
         ${s.avatar ? '<button class="btn btn-ghost btn-block" id="am-photo-del"><i class="bi bi-trash3"></i> ลบรูปโปรไฟล์</button>' : ''}
         <button class="btn btn-ghost btn-block" id="am-mail"><i class="bi bi-envelope"></i> อีเมล & การแจ้งเตือน</button>
+        <button class="btn btn-ghost btn-block" id="am-fs"><i class="bi bi-fonts"></i> ขนาดตัวอักษร: ${FS_LEVELS[(+document.documentElement.dataset.fs || 3) - 1]}</button>
         <button class="btn btn-ghost btn-block" id="am-pass"><i class="bi bi-key"></i> เปลี่ยนรหัสผ่าน</button>
         <button class="btn btn-danger-ghost btn-block" id="am-logout"><i class="bi bi-box-arrow-right"></i> ออกจากระบบ</button>
       </div>`,
@@ -345,6 +346,7 @@ function openAccountMenu() {
       $('#am-file').onchange = e => { const f = e.target.files[0]; if (f) { Swal.close(); uploadAvatar(f); } };
       if ($('#am-photo-del')) $('#am-photo-del').onclick = () => { Swal.close(); saveAvatar('', 'ลบรูปโปรไฟล์แล้ว'); };
       $('#am-pass').onclick = () => { Swal.close(); changePassword(); };
+      $('#am-fs').onclick = () => { Swal.close(); pickFontSize(); };
       $('#am-mail').onclick = () => { Swal.close(); editMyEmail(); };
       $('#am-logout').onclick = () => { Swal.close(); logout(); };
     },
@@ -459,6 +461,29 @@ $('#bn-more').addEventListener('click', () => {
     showConfirmButton: false, showCloseButton: true, width: 380,
   });
 });
+
+// ขนาดตัวอักษร 5 ระดับ (เก็บในเครื่องนี้)
+const FS_LEVELS = ['เล็กมาก', 'เล็ก', 'ปกติ', 'ใหญ่', 'ใหญ่มาก'];
+function applyFontSize(n) {
+  n = Math.min(5, Math.max(1, +n || 3));
+  document.documentElement.dataset.fs = String(n);
+  try { localStorage.setItem('stock_fs', String(n)); } catch (e) {}
+  if (currentPage === 'dashboard') renderChart();
+}
+function pickFontSize() {
+  const before = document.documentElement.dataset.fs || '3';
+  Swal.fire({
+    title: 'ขนาดตัวอักษร',
+    html: `<div class="fs-opts swal-left">${FS_LEVELS.map((t, i) => `<button class="btn btn-ghost btn-block${String(i + 1) === before ? ' active' : ''}" data-fs="${i + 1}">
+      <span style="font-size:${[0.875, 0.9375, 1, 1.125, 1.25][i]}em">ก</span> ${t}</button>`).join('')}</div>
+      <div class="small muted" style="margin-top:10px">มีผลกับเครื่องนี้ · กดเลือกแล้วเห็นผลทันที</div>`,
+    showCancelButton: true, confirmButtonText: 'ใช้ขนาดนี้', cancelButtonText: 'ยกเลิก', width: 360,
+    didOpen: () => $$('.fs-opts [data-fs]').forEach(b => b.onclick = () => {
+      $$('.fs-opts [data-fs]').forEach(x => x.classList.toggle('active', x === b));
+      document.documentElement.dataset.fs = b.dataset.fs;
+    }),
+  }).then(r => applyFontSize(r.isConfirmed ? document.documentElement.dataset.fs : before));
+}
 
 // theme
 function applyTheme(t) {
