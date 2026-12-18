@@ -1122,7 +1122,9 @@ async function renderAlertSettings() {
     <div class="card"><div class="card-head"><h3><i class="bi bi-envelope"></i> อีเมลสรุปแจ้งเตือน</h3><span class="muted small">ส่งถึงผู้ใช้ที่เปิด "รับแจ้งเตือนทางอีเมล"</span></div>
       <div class="form-grid g2">
         <label class="field"><span>ความถี่</span><select class="select" id="bz-mfreq">${[['daily', 'ทุกวัน'], ['weekly', 'ทุกวันจันทร์'], ['off', 'ปิด']].map(([v, t]) => `<option value="${v}" ${s.mailFreq === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-        <div class="field"><span>แจ้งล็อตตามสถานะ</span><div id="bz-mst" style="display:flex;flex-wrap:wrap;gap:6px 14px;padding-top:6px">
+        <label class="field"><span>เวลาส่ง (เวลาไทย)</span><select class="select" id="bz-mhour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${(s.mailHour ?? 7) === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00 น.</option>`).join('')}</select>
+          <small class="muted">ระบบส่งภายในชั่วโมงนั้น (อาจช้ากว่าเวลาที่ตั้งไม่เกิน 1 ชั่วโมง)</small></label>
+        <div class="field" style="grid-column:1/-1"><span>แจ้งล็อตตามสถานะ</span><div id="bz-mst" style="display:flex;flex-wrap:wrap;gap:6px 14px;padding-top:6px">
           ${[['Expired', 'หมดอายุแล้ว'], ['Critical', 'วิกฤต ≤30 วัน'], ['Near Expiry', 'ใกล้หมดอายุ 31–90'], ['Warning', 'เฝ้าระวัง 91–180']].map(([v, t]) =>
             `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" value="${v}" ${(s.mailStatuses || []).includes(v) ? 'checked' : ''}> ${t}</label>`).join('')}</div></div>
       </div>
@@ -1150,7 +1152,7 @@ async function renderAlertSettings() {
   $('#as-prefs').onclick = () => notifySettings();
   $('#as-mymail').onclick = async () => { await editMyEmail(); renderAlertSettings(); };
   $('#bz-msave').onclick = async () => {
-    const d = { mailFreq: val('bz-mfreq'), mailExtra: val('bz-mextra'), mailStatuses: [...document.querySelectorAll('#bz-mst input:checked')].map(x => x.value) };
+    const d = { mailFreq: val('bz-mfreq'), mailHour: val('bz-mhour'), mailExtra: val('bz-mextra'), mailStatuses: [...document.querySelectorAll('#bz-mst input:checked')].map(x => x.value) };
     try { if (okMsg(await api('saveProSettings', d))) renderAlertSettings(); } catch (e) { fail(e); }
   };
 }
