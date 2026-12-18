@@ -1130,7 +1130,7 @@ async function renderAlertSettings() {
       </div>
       <label class="field" style="margin-top:8px"><span>อีเมลรับแจ้งเตือนเพิ่มเติม (คั่นด้วยจุลภาค · ไม่ต้องมีบัญชีในระบบ)</span>
         <input class="input" id="bz-mextra" value="${esc(s.mailExtra || '')}" placeholder="purchasing@clinic.com, owner@clinic.com"></label>
-      <p class="muted small" style="margin:8px 0">ผู้ใช้แต่ละคนตั้ง "อีเมลรับแจ้งเตือน" แยกจากอีเมลเข้าสู่ระบบได้ที่เมนูบัญชี → อีเมล & การแจ้งเตือน<br>มีรายการ: ล็อตตามสถานะที่เลือก · ต่ำกว่าจุดสั่งซื้อ · PO เลยกำหนด — ส่งเฉพาะวันที่มีเรื่องต้องแจ้ง<br>ล็อตจะแจ้งซ้ำจนกว่าจะกด "รับทราบ" หรือ "จัดการ" ในหน้าแจ้งเตือนอายุสินค้า (รับทราบแล้ว ถ้าสถานะเลื่อนขั้นจะแจ้งใหม่)
+      <p class="muted small" style="margin:8px 0">ผู้ใช้แต่ละคนตั้ง "อีเมลรับแจ้งเตือน" แยกจากอีเมลเข้าสู่ระบบได้ที่เมนูบัญชี → อีเมล & การแจ้งเตือน<br>มีรายการ: ล็อตตามสถานะที่เลือก · ต่ำกว่าจุดสั่งซื้อ · PO เลยกำหนด — ส่งเฉพาะวันที่มีเรื่องต้องแจ้ง<br>ล็อตจะแจ้งซ้ำจนกว่าจะกด "รับทราบ" หรือ "จัดการ" ในหน้าแจ้งเตือนอายุสินค้า (หยุดแจ้งเฉพาะสถานะนั้น ถ้าสถานะเปลี่ยนจะแจ้งใหม่)
         ${s.mailConfigured ? '' : '<br><b style="color:var(--danger,#a53c33)">ระบบยังไม่ได้ตั้งค่าผู้ให้บริการส่งอีเมล</b>'}
         ${s.mailLast ? `<br>ส่งล่าสุด ${esc(fmtTs(s.mailLast.ts))}${s.mailLast.test ? ' (ทดสอบ)' : ''}: สำเร็จ ${s.mailLast.sent}/${s.mailLast.total}${s.mailLast.error ? ` · <span style="color:#a53c33">${esc(s.mailLast.error)}</span>` : ''}` : ''}</p>
       <div class="row-gap" style="justify-content:space-between"><button class="btn btn-ghost" id="bz-mtest"><i class="bi bi-send"></i> ส่งตัวอย่างถึงอีเมลของฉัน</button>
