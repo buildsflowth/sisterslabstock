@@ -1,9 +1,9 @@
 // Service Worker: เธ—เธณเนเธซเนเธ•เธดเธ”เธ•เธฑเนเธเน€เธเนเธเนเธญเธเนเธ”เน เน€เธเธดเธ”เธซเธเนเธฒเนเธญเธเนเธ”เนเน€เธฃเนเธง/เน€เธเธดเธ”เนเธ”เนเนเธกเนเน€เธเนเธ•เธซเธฅเธธเธ”เธเธฑเนเธงเธเธฃเธฒเธง เนเธฅเธฐเธฃเธฑเธเธเธฒเธฃเนเธเนเธเน€เธ•เธทเธญเธ (Web Push)
 // เธเนเธญเธกเธนเธฅเธชเธ•เนเธญเธ (/api/...) เธเธฐเธ”เธถเธเธเธฒเธเน€เธเธดเธฃเนเธเน€เธงเธญเธฃเนเน€เธชเธกเธญ เนเธกเนเน€เธเนเธเนเธเธ
-const VERSION = 'v19';
+const VERSION = 'v20';
 const SHELL = `shell-${VERSION}`;
 const CDN = `cdn-${VERSION}`;
-const SHELL_FILES = ['./', './index.html', './config.js', './assets/app.css', './assets/app.js', './assets/pro.css', './assets/pro.js', './manifest.webmanifest',
+const SHELL_FILES = ['./', './index.html', './config.js', './assets/app.css', './assets/app.js', './assets/pro.css', './assets/pro.js', './assets/guide.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/favicon-32.png'];
 
 self.addEventListener('install', e => {
