@@ -697,3 +697,15 @@ body.swal2-iosfix { position: static !important; top: auto !important; }
   .topbar { background: var(--bg); backdrop-filter: none; }
   button, a, .dd-item, .btn { touch-action: manipulation; }
 }
+
+/* ---------- ส่วนงาน + บทบาท User ---------- */
+.sec-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-bottom: 4px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--blue-50); color: var(--blue); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.sec-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-chip:disabled { cursor: default; opacity: 1; }
+.sec-chip[data-sec="condom"] { background: var(--crit-bg); color: var(--crit); }
+.sec-checks { display: grid; gap: 8px; }
+.sx-card { margin-bottom: 16px; }
+.sx-card button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.r-User { color: var(--warn); background: var(--warn-bg); }
+.role-user .tb-search { display: none; }
+.role-user .field:has(#pk-cost) { display: none; }

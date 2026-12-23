@@ -131,7 +131,7 @@ function renderPanel() {
       <button class="btn btn-ghost btn-sm" id="np-read" ${NT.unread ? '' : 'disabled'}><i class="bi bi-check2-all"></i> อ่านทั้งหมด</button>
       <button class="btn btn-ghost btn-sm" id="np-clear" ${NT.items.length ? '' : 'disabled'} title="ลบการแจ้งเตือนทั้งหมดของฉัน"><i class="bi bi-trash3"></i> ล้าง</button>
       <button class="btn btn-ghost btn-sm btn-icon" id="np-set" title="ตั้งค่าการแจ้งเตือน"><i class="bi bi-gear"></i></button></div></div>
-    <div class="ntf-p-quick">
+    <div class="ntf-p-quick${isUserRole() ? ' hidden' : ''}">
       <a href="#/alerts" class="${alerts ? 'warn' : ''}"><i class="bi bi-hourglass-split"></i> อายุสินค้า <b>${alerts}</b></a>
       <a href="#/reorder" class="${ro ? 'warn' : ''}"><i class="bi bi-cart3"></i> ต้องสั่งซื้อ <b>${ro}</b></a>
       ${feat('approval') && can('Manager') ? `<a href="#/approvals" class="${PRO.pendingApprovals ? 'warn' : ''}"><i class="bi bi-patch-check"></i> รออนุมัติ <b>${PRO.pendingApprovals}</b></a>` : ''}</div>
@@ -211,7 +211,7 @@ async function proStart() {
   if (!S.session) return;
   NT.key = `stock_ntf_last_${TENANT || 'main'}_${S.session.username}`;
   NT.lastId = store.get(NT.key, 0) || 0;
-  try { PRO.info = await api('getAppInfo'); } catch (e) { PRO.info = PRO.info || { features: null }; }
+  try { PRO.info = await api('getAppInfo'); store.set('stock_sec_defs', PRO.info.sections || []); } catch (e) { PRO.info = PRO.info || { features: null }; }
   applyAccent(PRO.info.accent);
   buildNav();
   applyBrand();
@@ -221,11 +221,11 @@ async function proStart() {
   pollNotifications(true);
   clearInterval(NT.timer);
   NT.timer = setInterval(() => { if (!document.hidden) pollNotifications(); }, 45000);
-  if (feat('po')) api('getSuppliers').then(s => { PRO.suppliers = s || []; }).catch(() => {});
+  if (feat('po') && pageOk('purchase')) api('getSuppliers').then(s => { PRO.suppliers = s || []; }).catch(() => {});
   refreshApprovalCount();
 }
 async function refreshApprovalCount() {
-  if (!feat('approval') || !can('Staff')) return;
+  if (!feat('approval') || !can('User')) return;
   try {
     const a = await api('getApprovals');
     PRO.pendingApprovals = can('Manager') ? a.items.filter(i => i.status === 'pending').length + a.pendingPo.length : a.items.filter(i => i.status === 'pending').length;
@@ -234,11 +234,12 @@ async function refreshApprovalCount() {
 }
 const NAV = [
   // [หน้า, ไอคอน, ชื่อ, สิทธิ์, ฟีเจอร์, วางต่อจาก(selector), กลุ่มใหม่]
+  ['sections', 'collection', 'รวมทุกส่วนงาน', 'Viewer', 'sections', '[data-page="dashboard"]'],
   ['products', 'tags', 'รายการสินค้า', 'Viewer', null, '[data-page="inventory"]'],
   ['transfer', 'arrow-left-right', 'โอนย้ายคลัง', 'Staff', 'transfer', '[data-page="count"]'],
   ['purchase', 'truck', 'จัดซื้อ / ผู้จำหน่าย', 'Viewer', 'po', null, 'จัดซื้อและต้นทุน'],
   ['cost', 'cash-coin', 'ต้นทุน & มูลค่าสต็อก', 'Viewer', 'cost'],
-  ['approvals', 'patch-check', 'คำขออนุมัติ', 'Staff', 'approval'],
+  ['approvals', 'patch-check', 'คำขออนุมัติ', 'User', 'approval'],
   ['business', 'building-gear', 'ตั้งค่าธุรกิจ', 'Manager', null, '[data-page="settings"]'],
   ['alertsettings', 'bell', 'ตั้งค่าแจ้งเตือน', 'Admin', null, '[data-page="business"]'],
   ['audit', 'shield-check', 'Audit log', 'Admin', 'audit', '[data-page="users"]'],
@@ -247,7 +248,7 @@ const NAV = [
   ['support', 'life-preserver', 'บริการ & แพ็กเกจ', 'Viewer', 'tenant'],
   ['vendor', 'shop', 'ผู้ขายระบบ', 'Admin', 'vendor', null, 'สำหรับผู้ขาย'],
 ];
-const navVisible = ([page, , , role, f]) => can(role) && (f === 'tenant' ? !!(PRO.info && PRO.info.tenant) : f === 'vendor' ? !!(PRO.info && PRO.info.vendor)
+const navVisible = ([page, , , role, f]) => can(role) && pageOk(page) && (f === 'sections' ? mySections().length > 1 : f === 'tenant' ? !!(PRO.info && PRO.info.tenant) : f === 'vendor' ? !!(PRO.info && PRO.info.vendor)
   : f === 'cost' ? feat('cost') && PRO.info && PRO.info.canSeeCost : !f || feat(f));
 // หน้าที่อยู่ใต้เมนู "ตั้งค่าระบบ"
 const SYS_PAGES = ['settings', 'business', 'alertsettings', 'users', 'appearance', 'share', 'audit'];
@@ -282,6 +283,7 @@ function buildNav() {
     if (page === 'vendor') nav.appendChild(a); else { tail.after(a); tail = a; }
   }
   if (currentPage) $$('[data-page]').forEach(a => a.classList.toggle('active', a.dataset.page === currentPage));
+  applyRoles();
   syncSysMenu();
 }
 function applyBrand() {
@@ -932,7 +934,33 @@ async function renameProduct(x, all) {
   } catch (e) { fail(e); }
 }
 
-addPage('approvals', 'คำขออนุมัติ', 'การเบิกที่มีมูลค่าเกินวงเงิน และใบสั่งซื้อที่รออนุมัติ', renderApprovals, 'Staff');
+// ---------------------------------------------------------------- รวมทุกส่วนงาน (บัญชีที่ทำได้มากกว่า 1 ส่วน)
+addPage('sections', 'รวมทุกส่วนงาน', 'สรุปและค้นหาสินค้าจากทุกส่วนงานที่คุณดูแล', renderSections);
+async function renderSections({ fromData, changed } = {}) {
+  const el = pageEl('sections');
+  if (mySections().length < 2) { el.innerHTML = empty('บัญชีนี้ทำงานส่วนเดียว'); return; }
+  if (changed || !$('#sx-list', el)) el.innerHTML = empty('กำลังโหลด', 'hourglass');
+  let L; try { L = await api('getSectionsOverview'); } catch (e) { el.innerHTML = empty(e.message); return; }
+  const q0 = $('#sx-q', el) ? $('#sx-q', el).value : '';
+  const go = (code, hash) => (code === curSection() ? (location.hash = hash) : switchSection(code, hash));
+  const k = (s, cls, ic, t, n, unit, page) => `<button type="button" class="kpi ${n ? cls : ''}" data-go="${esc(s.code)}" data-h="${page}"><span class="kpi-label"><i class="bi bi-${ic}"></i> ${t}</span><span class="kpi-value">${fmt(n)}<small>${unit}</small></span></button>`;
+  el.innerHTML = `${L.map(s => `<div class="card sx-card"><div class="card-head"><h3><i class="bi bi-layers"></i> ${esc(s.name)}</h3><button class="btn btn-ghost btn-sm" data-go="${esc(s.code)}" data-h="#/dashboard">เปิดส่วนงานนี้ <i class="bi bi-arrow-right"></i></button></div>
+      <div class="kpis kpis-sm">${k(s, 'k-blue', 'box-seam', 'สินค้า', s.products, 'รายการ', '#/inventory')}${k(s, 'k-crit', 'x-octagon', 'หมดอายุแล้ว', s.expired, 'Lot', '#/alerts')}${k(s, 'k-warn', 'hourglass-split', 'ใกล้หมดอายุ (≤ 90 วัน)', s.critical + s.near, 'Lot', '#/alerts')}
+        ${k(s, 'k-beige', 'cart3', 'ต้องสั่งซื้อ', s.low, 'รายการ', '#/reorder')}${can('Staff') ? k(s, 'k-warn', 'patch-check', 'รออนุมัติ', s.pending, 'รายการ', '#/approvals') : ''}${k(s, 'k-blue', 'arrow-left-right', 'เอกสารวันนี้', s.inToday + s.outToday, 'ใบ', '#/docs')}</div></div>`).join('')}
+    <div class="card"><div class="card-head"><h3>ยอดคงเหลือทุกส่วนงาน</h3></div>
+      <input class="input" id="sx-q" placeholder="ค้นหาชื่อสินค้าหรือบาร์โค้ด" value="${esc(q0)}" aria-label="ค้นหาสินค้าทุกส่วนงาน"><div id="sx-list" style="margin-top:12px"></div></div>`;
+  $$('[data-go]', el).forEach(b => b.onclick = () => go(b.dataset.go, b.dataset.h));
+  const all = L.flatMap(s => s.items.map(i => ({ ...i, sec: s })));
+  const draw = () => {
+    const q = $('#sx-q', el).value.trim().toLowerCase(), rows = all.filter(i => !q || (i.name + ' ' + i.barcode).toLowerCase().includes(q));
+    $('#sx-list', el).innerHTML = table([['สินค้า'], ['ส่วนงาน'], ['หมดอายุเร็วสุด'], ['Lot', 'num'], ['คงเหลือ', 'num']], rows.slice(0, 300).map(i => `<tr><td class="prod-cell"><strong>${esc(i.name)}</strong><small class="mono">${esc(i.barcode)}</small></td>
+      <td class="small">${esc(i.sec.name)}</td><td class="nowrap">${i.nearestExp ? fmtDate(i.nearestExp) : '-'}</td><td class="num">${i.lots}</td><td class="num qty-strong">${fmt(i.qty)}</td></tr>`), 'ไม่พบสินค้า') + (rows.length > 300 ? `<p class="muted small">แสดง 300 จาก ${fmt(rows.length)} รายการ — พิมพ์ค้นหาเพื่อกรอง</p>` : '');
+  };
+  $('#sx-q', el).addEventListener('input', debounce(draw, 150));
+  draw();
+}
+
+addPage('approvals', 'คำขออนุมัติ', 'การเบิกที่มีมูลค่าเกินวงเงิน และใบสั่งซื้อที่รออนุมัติ', renderApprovals, 'User');
 // งานที่ผู้จัดการต้องดำเนินการ: รวมเรื่องที่รอการตัดสินใจไว้ที่เดียว
 async function managerTodo(nReq, nPo) {
   let L = [];
@@ -1158,7 +1186,7 @@ async function renderAlertSettings() {
   el.innerHTML = '<div class="empty"><i class="bi bi-hourglass"></i>กำลังโหลด</div>';
   let s, m, users;
   try { [s, m, users] = await Promise.all([api('getProSettings'), api('getMailStatus'), api('getUsersList')]); } catch (e) { el.innerHTML = empty(e.message); return; }
-  const rcpt = users.filter(u => u.emailAlert === 'Yes' && u.role !== 'Viewer');
+  const rcpt = users.filter(u => u.emailAlert === 'Yes' && !['Viewer', 'User'].includes(u.role));
   el.innerHTML = `<div class="grid-2">
     <div class="card"><div class="card-head"><h3><i class="bi bi-envelope-check"></i> ผู้ให้บริการส่งอีเมล</h3>
         ${m.configured ? '<button class="btn btn-ghost btn-sm" id="as-mtest"><i class="bi bi-send"></i> ส่งอีเมลทดสอบถึงฉัน</button>' : ''}</div>

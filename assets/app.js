@@ -61,7 +61,7 @@ async function api(fn, ...args) {
   try {
     res = await fetch(API_BASE + fn, {
       method: 'POST', signal: ctl.signal,
-      headers: { 'Content-Type': 'application/json', 'X-Session-Token': token, 'X-Client-Id': CLIENT_ID, ...(TENANT ? { 'X-Tenant': TENANT } : {}) },
+      headers: { 'Content-Type': 'application/json', 'X-Session-Token': token, 'X-Client-Id': CLIENT_ID, ...(TENANT ? { 'X-Tenant': TENANT } : curSection() ? { 'X-Section': curSection() } : {}) },
       body: JSON.stringify(args),
     });
   } catch (e) {
@@ -119,8 +119,62 @@ const S = {
   warehouses: [], categories: [], products: [],
   docs: [], lastLoad: 0, loaded: false,
 };
-const RANK = { Viewer: 1, Staff: 2, Manager: 3, Admin: 4 };
+const RANK = { Viewer: 1, User: 1.5, Staff: 2, Manager: 3, Admin: 4 };
 const can = role => S.session && RANK[S.session.role] >= RANK[role];
+// บทบาท User (รับเข้า/เบิกออกอย่างเดียว): เปิดได้เฉพาะหน้าเหล่านี้ — เซิร์ฟเวอร์ตรวจสิทธิ์ซ้ำทุกครั้ง
+const USER_PAGES = new Set(['move', 'docs', 'approvals', 'system', 'appearance', 'share', 'support']);
+const isUserRole = () => !!S.session && S.session.role === 'User';
+const pageOk = page => !isUserRole() || USER_PAGES.has(page);
+
+// ---------------------------------------------------------------- ส่วนงาน (แต่ละส่วนมีสินค้า/เอกสาร/รายงานแยกกัน)
+const mySections = () => (S.session && S.session.sections) || [];
+// ส่วนงานที่กำลังใช้: ที่เลือกไว้ล่าสุด ถ้าบัญชีนี้ไม่มีสิทธิ์ให้ใช้ส่วนแรกที่ทำได้ · ว่าง = ระบบยังไม่แยกส่วน
+function curSection() { const l = mySections(), v = store.get('stock_section', ''); return l.includes(v) ? v : l[0] || ''; }
+const secDefs = () => store.get('stock_sec_defs', []) || [];
+const secName = code => (secDefs().find(s => s.code === code) || {}).name || '';
+const BOOT_SECTION = curSection() || 'main';
+// เปลี่ยนส่วนงาน = โหลดแอปใหม่ เพื่อไม่ให้ข้อมูลสองส่วนปนกัน
+function switchSection(code, hash) {
+  store.set('stock_section', code);
+  if (hash) history.replaceState(null, '', location.pathname + location.search + hash);
+  location.reload();
+}
+function pickSection() {
+  const cur = curSection();
+  Swal.fire({ title: 'เลือกส่วนงาน', showConfirmButton: false, showCloseButton: true, width: 380,
+    html: `<div style="display:grid;gap:8px">${mySections().map(c => `<button class="btn ${c === cur ? 'btn-primary' : 'btn-ghost'} btn-block" style="justify-content:flex-start" data-sec="${esc(c)}"><i class="bi bi-${c === cur ? 'check-circle-fill' : 'circle'}"></i> ${esc(secName(c) || c)}</button>`).join('')}
+      ${pageOk('sections') ? '<button class="btn btn-ghost btn-block" style="justify-content:flex-start" data-sec="*"><i class="bi bi-collection"></i> ดูรวมทุกส่วนงาน</button>' : ''}</div>`,
+    didOpen: b => $$('[data-sec]', b).forEach(x => x.onclick = () => {
+      Swal.close();
+      if (x.dataset.sec === '*') location.hash = '#/sections';
+      else if (x.dataset.sec !== cur) switchSection(x.dataset.sec, isUserRole() ? '#/move' : '#/dashboard');
+    }) });
+}
+function renderSecChip() {
+  const b = $('#tb-sec'); if (!b) return;
+  const cur = curSection(), name = secName(cur), many = mySections().length > 1;
+  b.classList.toggle('hidden', !name);
+  b.disabled = !many; b.dataset.sec = cur;
+  b.innerHTML = `<i class="bi bi-layers"></i><span>${esc(name)}</span>${many ? '<i class="bi bi-chevron-down"></i>' : ''}`;
+  b.title = many ? 'เปลี่ยนส่วนงาน' : 'ส่วนงานของคุณ';
+}
+// แสดง/ซ่อนเมนูตามบทบาท
+function applyRoles() {
+  document.body.classList.toggle('role-user', isUserRole());
+  $$('[data-role]').forEach(el => el.classList.toggle('hidden', !can(el.dataset.role)));
+  $$('[data-only]').forEach(el => el.classList.toggle('hidden', !S.session || S.session.role !== el.dataset.only));
+  $$('a[data-page]:not([data-only])').forEach(el => el.classList.toggle('hidden', !pageOk(el.dataset.page) || !!(el.dataset.role && !can(el.dataset.role))));
+  // หัวข้อกลุ่มที่ไม่มีเมนูเหลือให้ซ่อนไปด้วย
+  $$('#sb-nav .sb-group').forEach(g => {
+    let e = g.nextElementSibling, any = false;
+    for (; e && !e.classList.contains('sb-group'); e = e.nextElementSibling) if (e.matches('a') && !e.classList.contains('hidden')) any = true;
+    g.classList.toggle('hidden', !any);
+  });
+  const t = isUserRole() ? 'เอกสารของฉัน' : 'ประวัติเอกสาร';
+  PAGES.docs.title = t; PAGES.docs.sub = isUserRole() ? 'เอกสารที่คุณบันทึก — กดเพื่อดูหรือแก้ไข' : 'เอกสารรับเข้า–เบิกออกที่บันทึกแล้ว';
+  const sp = $('#sb-nav [data-page="docs"] span'); if (sp) sp.textContent = t;
+  renderSecChip();
+}
 
 async function loadAll(silent = true) {
   const btn = $('#btn-refresh i');
@@ -183,7 +237,7 @@ function updateBadges() {
 // ---------------------------------------------------------------- router
 const PAGES = {
   dashboard: { title: 'ภาพรวม', sub: 'สรุปสถานะสต็อกล่าสุด', render: renderDashboard },
-  move: { title: 'รับเข้า / เบิกออก', sub: 'ทำรายการได้หลายสินค้าในเอกสารเดียว', role: 'Staff', render: renderMove },
+  move: { title: 'รับเข้า / เบิกออก', sub: 'ทำรายการได้หลายสินค้าในเอกสารเดียว', role: 'User', render: renderMove },
   docs: { title: 'ประวัติเอกสาร', sub: 'เอกสารรับเข้า–เบิกออกที่บันทึกแล้ว', render: renderDocs },
   inventory: { title: 'สินค้าคงคลัง', sub: 'ยอดคงเหลือแยกตาม Lot และคลัง', render: renderInventory },
   alerts: { title: 'แจ้งเตือนอายุสินค้า', sub: 'สินค้าที่ใกล้หมดอายุและต้องดำเนินการ', render: renderAlerts },
@@ -202,6 +256,15 @@ function parseHash() {
 function renderPage(fromData = false) {
   if (!S.session) return;
   let { name, params } = parseHash();
+  // ลิงก์จากการแจ้งเตือน/อีเมลระบุส่วนงานไว้ → เปิดในส่วนงานนั้น
+  const sec = params.get('section');
+  if (sec) {
+    params.delete('section');
+    const h = '#/' + name + (params.toString() ? '?' + params : '');
+    history.replaceState(null, '', location.pathname + location.search + h);
+    if (mySections().includes(sec) && sec !== curSection()) return switchSection(sec, h);
+  }
+  if (!pageOk(name)) { location.hash = '#/move'; return; }
   if (PAGES[name].role && !can(PAGES[name].role)) { location.hash = '#/dashboard'; return; }
   const changed = currentPage !== name;
   currentPage = name;
@@ -236,10 +299,12 @@ function saveSession(patch) {
 async function refreshMe() {
   try {
     const me = await api('getMe');
-    const roleChanged = me.role !== S.session.role;
+    const roleChanged = me.role !== S.session.role, had = mySections().length, sec = curSection() || 'main';
     saveSession(me);
+    if ((curSection() || 'main') !== sec) return location.reload();   // Admin ย้ายบัญชีนี้ไปส่วนงานอื่น
+    if (had !== mySections().length) renderSecChip();
     if (me.fontSize && String(me.fontSize) !== document.documentElement.dataset.fs) applyFontSize(me.fontSize);
-    if (roleChanged) { $$('[data-role]').forEach(el => el.classList.toggle('hidden', !can(el.dataset.role))); renderPage(); }
+    if (roleChanged) { applyRoles(); renderPage(); }
   } catch (e) {}
 }
 
@@ -248,7 +313,7 @@ function showApp() {
   $('#app-view').classList.remove('hidden');
   loadMyFontSize();
   renderUserChip();
-  $$('[data-role]').forEach(el => el.classList.toggle('hidden', !can(el.dataset.role)));
+  applyRoles();
   renderPage();
   loadAll(false);
   startAutoRefresh();
@@ -273,9 +338,10 @@ $('#login-form').addEventListener('submit', async e => {
   try {
     const r = await api('checkLogin', u, p);
     if (!r.success) { err.textContent = r.message; return; }
-    S.session = { token: r.token, username: r.username, displayName: r.displayName, role: r.role, email: r.email || '', avatar: r.avatar || '' };
+    S.session = { token: r.token, username: r.username, displayName: r.displayName, role: r.role, email: r.email || '', avatar: r.avatar || '', sections: r.sections || [] };
     store.set('stock_session', S.session);
     $('#login-pass').value = '';
+    if ((curSection() || 'main') !== BOOT_SECTION) return location.reload();   // บัญชีนี้อยู่คนละส่วนงานกับที่เปิดค้างไว้
     showApp();
   } catch (e2) { err.textContent = e2.message; }
   finally { btn.disabled = false; btn.textContent = 'เข้าสู่ระบบ'; }
@@ -450,6 +516,7 @@ async function uploadAvatar(file) {
   });
   if (r.isConfirmed) saveAvatar(data, 'อัปเดตรูปโปรไฟล์แล้ว');
 }
+if ($('#tb-sec')) $('#tb-sec').addEventListener('click', pickSection);
 $('#sb-user').addEventListener('click', openAccountMenu);
 $('#btn-mobile-user').addEventListener('click', openAccountMenu);
 
@@ -481,7 +548,7 @@ $('#bn-more').addEventListener('click', () => {
     ['docs', 'journal-text', 'ประวัติเอกสาร'], ['reorder', 'cart3', 'สินค้าที่ต้องสั่งซื้อ'], ['count', 'clipboard-check', 'ตรวจนับสต็อก'], ['report', 'bar-chart-line', 'รายงานความเคลื่อนไหว'],
     ...(window.PRO_MENU ? window.PRO_MENU() : []),
     ['system', 'gear', 'ตั้งค่าระบบ'],
-  ].filter(i => !i[3] || can(i[3]));
+  ].filter(i => pageOk(i[0]) && (!i[3] || can(i[3]))).map(i => i[0] === 'docs' ? [i[0], i[1], PAGES.docs.title] : i);
   Swal.fire({
     title: 'เมนู',
     html: `<div style="display:grid;gap:8px">${items.map(i => `<a class="btn btn-ghost btn-block" style="justify-content:flex-start" href="#/${i[0]}" onclick="Swal.close()"><i class="bi bi-${i[1]}"></i> ${i[2]}</a>`).join('')}
@@ -683,7 +750,7 @@ async function openDocument(docNo) {
           <td class="mono">${esc(i.lot)}</td><td class="nowrap">${fmtDate(i.exp)}</td><td><span class="tag-wh">${esc(i.warehouse || '-')}</span></td><td class="num qty-strong">${fmt(i.qty)}</td></tr>`).join('')}
       </tbody></table></div></div>
       <button class="btn btn-dark btn-block" id="doc-print"><i class="bi bi-printer"></i> พิมพ์ใบ${d.type === 'IN' ? 'รับ' : 'เบิก'}สินค้า (PDF)</button>
-      ${can('Admin') ? '<button class="btn btn-ghost btn-block" id="doc-edit"><i class="bi bi-pencil-square"></i> แก้ไขเอกสารนี้ (ย้อนหลัง)</button>' : ''}`);
+      ${(can('Admin') || (isUserRole() && d.user === S.session.username)) && d.type !== 'TRF' ? '<button class="btn btn-ghost btn-block" id="doc-edit"><i class="bi bi-pencil-square"></i> แก้ไขเอกสารนี้ (ย้อนหลัง)</button>' : ''}`);
     $('#doc-print').onclick = () => printDocSlip(d);
     if ($('#doc-edit')) $('#doc-edit').onclick = () => editDocument(d);
   } catch (e) { fail(e); }
@@ -872,9 +939,10 @@ function renderChart() {
 }
 
 // ---------------------------------------------------------------- MOVE (IN / OUT)
-const MV = Object.assign({ mode: 'IN', carts: { IN: [], OUT: [] }, warehouse: { IN: '', OUT: '' }, note: { IN: '', OUT: '' } }, store.get('stock_move_draft_v2') || {});
+const draftKey = () => 'stock_move_draft_v2' + (BOOT_SECTION === 'main' ? '' : '_' + BOOT_SECTION);   // รายการค้างแยกตามส่วนงาน
+const MV = Object.assign({ mode: 'IN', carts: { IN: [], OUT: [] }, warehouse: { IN: '', OUT: '' }, note: { IN: '', OUT: '' } }, store.get(draftKey()) || {});
 MV.picked = null; MV.searchIdx = 0;
-const saveDraft = () => store.set('stock_move_draft_v2', { mode: MV.mode, carts: MV.carts, warehouse: MV.warehouse, note: MV.note });
+const saveDraft = () => store.set(draftKey(), { mode: MV.mode, carts: MV.carts, warehouse: MV.warehouse, note: MV.note });
 const cart = () => MV.carts[MV.mode];
 const lineKey = l => `${l.barcode}\u0000${l.lotNo}\u0000${l.warehouse}`;
 const inCartQty = (barcode, lot, wh, exceptIdx = -1) => cart().reduce((s, l, i) => i !== exceptIdx && l.barcode === barcode && l.lotNo === lot && l.warehouse === wh ? s + num(l.qty) : s, 0);
@@ -952,7 +1020,7 @@ function renderSearchResults() {
       <span class="dd-qty">${p.stock > 0 ? `คงเหลือ ${fmt(p.stock)}` : '<span class="muted">ไม่มีในคลัง</span>'}</span></div>`;
   }).join('');
   if (!list.length) html = `<div class="dd-empty">ไม่พบสินค้า "${esc(q)}"</div>`;
-  if (MV.mode === 'IN') html += `<div class="dd-item dd-new" data-new="1"><i class="bi bi-plus-circle"></i> เพิ่มเป็นสินค้าใหม่ "${esc(q.trim())}"</div>`;
+  if (MV.mode === 'IN' && !isUserRole()) html += `<div class="dd-item dd-new" data-new="1"><i class="bi bi-plus-circle"></i> เพิ่มเป็นสินค้าใหม่ "${esc(q.trim())}"</div>`;
   box.innerHTML = html;
   box.classList.remove('hidden');
 }
@@ -1020,7 +1088,7 @@ function useScannedCode(raw) {
     const p = S.products.find(x => String(x.barcode).toLowerCase() === c.toLowerCase());
     if (p) { toast(`สแกนแล้ว: ${p.name}`); return pickProduct(p); }
   }
-  if (MV.mode === 'IN') { toast(`ไม่พบ ${code} ในระบบ — กรอกเป็นสินค้าใหม่`, 'info'); pickNewProduct(code, true); }
+  if (MV.mode === 'IN' && !isUserRole()) { toast(`ไม่พบ ${code} ในระบบ — กรอกเป็นสินค้าใหม่`, 'info'); pickNewProduct(code, true); }
   else { closePicker(); toast(`ไม่พบบาร์โค้ด ${code} ในระบบ`, 'warning'); }
 }
 function openScanner() {
@@ -1138,6 +1206,7 @@ async function pickProduct(p) {
 }
 function pickNewProduct(q, isCode = false) {
   $('#mv-search-results').classList.add('hidden');
+  if (isUserRole()) return toast(`ยังไม่มี "${q}" ในระบบ — ให้ Staff หรือผู้จัดการเพิ่มสินค้าก่อน`, 'warning');
   $('#mv-search').value = '';
   const looksBarcode = isCode || /^[0-9A-Za-z-]{4,}$/.test(q) && !/\s/.test(q) && /\d/.test(q);
   MV.picked = { mode: 'IN', isNew: true, barcode: looksBarcode ? q : '', name: looksBarcode ? '' : q, lots: [], qty: 1, lot: '', exp: '', category: '', warehouse: MV.warehouse.IN || '' };
@@ -1332,7 +1401,7 @@ $('#mv-save').addEventListener('click', async () => {
         <option value="lost">สูญหาย</option><option value="return">คืนผู้จำหน่าย</option><option value="other">อื่น ๆ</option></select></label>`;
   const r = await Swal.fire({
     title: `ยืนยันบันทึก${word}`,
-    html: `<p class="swal-left" style="margin-bottom:10px">วันที่ <b>${fmtDate(date)}</b> · <b>${list.length}</b> รายการ · รวม <b>${fmt(total)}</b> ชิ้น${isIn && value ? ` · มูลค่า <b>฿${fmt(value)}</b>` : ''}${MV.note[MV.mode] ? `<br>หมายเหตุ: ${esc(MV.note[MV.mode])}` : ''}</p>
+    html: `${mySections().length > 1 ? `<p class="swal-left" style="margin-bottom:6px"><i class="bi bi-layers"></i> ส่วนงาน <b>${esc(secName(curSection()))}</b></p>` : ''}<p class="swal-left" style="margin-bottom:10px">วันที่ <b>${fmtDate(date)}</b> · <b>${list.length}</b> รายการ · รวม <b>${fmt(total)}</b> ชิ้น${isIn && value ? ` · มูลค่า <b>฿${fmt(value)}</b>` : ''}${MV.note[MV.mode] ? `<br>หมายเหตุ: ${esc(MV.note[MV.mode])}` : ''}</p>
       ${extra}
       <div class="swal-summary"><table class="tbl"><thead><tr><th>สินค้า</th><th>Lot</th><th>วันหมดอายุ</th><th>คลัง</th><th class="num">จำนวน</th>${isIn ? '<th class="num">ทุน/หน่วย</th>' : ''}</tr></thead><tbody>
       ${list.map(l => `<tr><td>${esc(l.productName)}</td><td class="mono">${esc(l.lotNo)}</td><td class="nowrap">${fmtDate(l.expDate)}</td><td>${esc(l.warehouse)}</td><td class="num"><b>${fmt(l.qty)}</b></td>${isIn ? `<td class="num">${hasCost(l) ? fmt(l.unitCost) : '<span class="muted">-</span>'}</td>` : ''}</tr>`).join('')}</tbody></table></div>`,
@@ -1982,9 +2051,10 @@ async function renderUsers() {
   renderMailStatus();
   try {
     const users = usList = await api('getUsersList');
+    drawNewUserSections();
     $('#us-table').innerHTML = `<div class="table-wrap"><table class="tbl"><thead><tr><th>ผู้ใช้</th><th>บทบาท</th><th>แจ้งเตือน</th><th></th></tr></thead><tbody>
       ${users.map((u, i) => `<tr><td><div style="display:flex;gap:10px;align-items:center">${avatarHtml(u.displayName, u.avatar, 30)}<div><strong>${esc(u.displayName)}</strong><div class="small muted">${u.email ? esc(u.email) : '<span style="color:#a53c33">ยังไม่มีอีเมล</span>'}</div></div></div></td>
-        <td><span class="badge plain r-${esc(u.role)}">${esc(u.role)}</span></td><td>${u.emailAlert === 'Yes' ? '<i class="bi bi-bell-fill" style="color:var(--ok)"></i>' : '<i class="bi bi-bell-slash muted"></i>'}</td>
+        <td><span class="badge plain r-${esc(u.role)}">${esc(u.role)}</span>${secDefs().length > 1 ? `<div class="small muted" style="margin-top:4px">${u.role === 'Admin' || (u.sections || []).length === secDefs().length ? 'ทุกส่วนงาน' : esc((u.sections || []).map(secName).join(', '))}</div>` : ''}</td><td>${u.emailAlert === 'Yes' ? '<i class="bi bi-bell-fill" style="color:var(--ok)"></i>' : '<i class="bi bi-bell-slash muted"></i>'}</td>
         <td class="right nowrap"><button class="btn btn-ghost btn-sm" data-edit-user="${i}" title="แก้ไขผู้ใช้"><i class="bi bi-pencil-square"></i> แก้ไข</button>${u.username === S.session.username ? '' : ` <button class="btn btn-danger-ghost btn-sm btn-icon" data-del-user="${i}" title="ลบผู้ใช้"><i class="bi bi-trash3"></i></button>`}</td></tr>`).join('')}</tbody></table></div>`;
   } catch (e) { $('#us-table').innerHTML = empty(e.message); }
   renderUserLog();
@@ -2002,6 +2072,15 @@ async function deleteUser(u) {
   if (!c.isConfirmed) return;
   try { const res = await api('deleteUser', u.username); if (!res.success) return Swal.fire({ icon: 'error', title: res.message }); toast(res.message); renderUsers(); } catch (e) { fail(e); }
 }
+// ตัวเลือกส่วนงานของบัญชี (Admin เห็นทุกส่วนเสมอ)
+const secChecks = sel => secDefs().map(s => `<label class="check"><input type="checkbox" value="${esc(s.code)}"${sel.includes(s.code) ? ' checked' : ''}> ${esc(s.name)}</label>`).join('');
+const readSecChecks = box => $$('input:checked', box).map(x => x.value);
+function drawNewUserSections() {
+  const w = $('#us-sec-wrap'); if (!w || secDefs().length < 2) return;
+  if (!$('#us-sec').children.length) $('#us-sec').innerHTML = secChecks([curSection()]);
+  w.classList.toggle('hidden', ($('#us-role input:checked') || {}).value === 'Admin');
+}
+$('#us-role').addEventListener('change', drawNewUserSections);
 async function editUser(u) {
   const isMe = u.username === S.session.username;
   const r = await Swal.fire({
@@ -2011,13 +2090,15 @@ async function editUser(u) {
       <label class="field"><span>อีเมล (ใช้เข้าสู่ระบบ) *</span><input id="eu-email" type="email" class="input" value="${esc(u.email || '')}" autocomplete="off"></label>
       <label class="field"><span>ชื่อที่แสดง *</span><input id="eu-display" class="input" value="${esc(u.displayName)}"></label>
       <label class="field"><span>บทบาท</span><select id="eu-role" class="select">
-        ${[['Admin', 'Admin — ผู้ดูแลระบบ'], ['Manager', 'Manager — ผู้จัดการ (อนุมัติ)'], ['Staff', 'Staff — พนักงาน'], ['Viewer', 'Viewer — ดูอย่างเดียว']].map(([x, t]) => `<option value="${x}"${x === u.role ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        ${[['Admin', 'Admin — ผู้ดูแลระบบ'], ['Manager', 'Manager — ผู้จัดการ (อนุมัติ)'], ['Staff', 'Staff — พนักงาน'], ['User', 'User — รับเข้า/เบิกออกอย่างเดียว'], ['Viewer', 'Viewer — ดูอย่างเดียว']].map(([x, t]) => `<option value="${x}"${x === u.role ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      ${secDefs().length > 1 ? `<div class="field" id="eu-sec-wrap"><span>ส่วนงานที่ทำได้</span><div class="sec-checks" id="eu-sec">${secChecks(u.sections || [])}</div></div>` : ''}
       <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="eu-alert"${u.emailAlert === 'Yes' ? ' checked' : ''}> ส่งอีเมลแจ้งเตือนสต็อก</label>
       <label class="field"><span>อีเมลรับแจ้งเตือน (เว้นว่าง = ใช้อีเมลเข้าสู่ระบบ)</span><input id="eu-aemail" type="email" class="input" value="${esc(u.alertEmail || '')}" autocomplete="off"></label>
       <div class="small muted" style="margin-top:6px">ตั้งรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)</div>
       <label class="field"><span>รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)</span><input type="password" id="eu-pass" class="input" autocomplete="new-password"></label>
       <label class="field"><span>ยืนยันรหัสผ่านใหม่</span><input type="password" id="eu-pass2" class="input" autocomplete="new-password"></label></div>`,
     showCancelButton: true, confirmButtonText: 'บันทึก', cancelButtonText: 'ยกเลิก', focusConfirm: false,
+    didOpen: () => { const w = $('#eu-sec-wrap'), f = () => w && w.classList.toggle('hidden', $('#eu-role').value === 'Admin'); f(); $('#eu-role').addEventListener('change', f); },
     preConfirm: () => {
       const d = { displayName: $('#eu-display').value.trim(), role: $('#eu-role').value,
         email: $('#eu-email').value.trim().toLowerCase(), enableAlert: $('#eu-alert').checked, password: $('#eu-pass').value,
@@ -2027,6 +2108,7 @@ async function editUser(u) {
       if (!looksEmail(d.email)) return Swal.showValidationMessage('รูปแบบอีเมลไม่ถูกต้อง');
       if (d.password && d.password.length < 6) return Swal.showValidationMessage('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร');
       if (d.password !== $('#eu-pass2').value) return Swal.showValidationMessage('รหัสผ่านใหม่ไม่ตรงกัน');
+      if ($('#eu-sec')) { d.sections = readSecChecks($('#eu-sec')); if (d.role !== 'Admin' && !d.sections.length) return Swal.showValidationMessage('กรุณาเลือกส่วนงานอย่างน้อย 1 ส่วน'); }
       return d;
     },
   });
@@ -2036,7 +2118,7 @@ async function editUser(u) {
     if (!res.success) return Swal.fire({ icon: 'error', title: res.message });
     if (isMe) {
       saveSession(res.profile);
-      if (res.profile.role !== 'Admin') { $$('[data-role]').forEach(el => el.classList.toggle('hidden', !can(el.dataset.role))); renderPage(); return; }
+      if (res.profile.role !== 'Admin') return location.reload();
     }
     toast(r.value.password ? `บันทึกแล้ว · ตั้งรหัสผ่านใหม่ให้ ${res.profile.email || res.profile.username} แล้ว` : 'บันทึกข้อมูลผู้ใช้แล้ว');
     renderUsers();
@@ -2066,10 +2148,11 @@ $('#us-form').addEventListener('submit', async e => {
   if (!d.email || !d.password || !d.displayName) { err.textContent = 'กรุณากรอกช่องที่มี * ให้ครบ'; return; }
   if (!looksEmail(d.email)) { err.textContent = 'รูปแบบอีเมลไม่ถูกต้อง'; return; }
   if (d.password.length < 6) { err.textContent = 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร'; return; }
+  if (secDefs().length > 1 && $('#us-sec')) { d.sections = readSecChecks($('#us-sec')); if (d.role !== 'Admin' && !d.sections.length) { err.textContent = 'กรุณาเลือกส่วนงานอย่างน้อย 1 ส่วน'; return; } }
   try {
     const res = await api('createUser', d);
     if (!res.success) { err.textContent = res.message; return; }
-    $('#us-form').reset(); toast(`สร้างบัญชี ${d.email} แล้ว`); renderUsers();
+    $('#us-form').reset(); if ($('#us-sec')) $('#us-sec').innerHTML = ''; drawNewUserSections(); toast(`สร้างบัญชี ${d.email} แล้ว`); renderUsers();
   } catch (e2) { err.textContent = e2.message; }
 });
 
