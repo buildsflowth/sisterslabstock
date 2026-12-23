@@ -42,7 +42,7 @@ function monthRange(v) {
 function xlsx(file, sheets) {
   const wb = XLSX.utils.book_new();
   for (const [name, rows] of sheets) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name.slice(0, 31));
-  XLSX.writeFile(wb, `${file}_${isoDate()}.xlsx`);
+  saveXlsx(wb, `${file}_${isoDate()}.xlsx`);
 }
 function addPage(name, title, sub, render, role) {
   if (!$('#page-' + name)) { const s = document.createElement('section'); s.className = 'page'; s.id = 'page-' + name; $('.content').appendChild(s); }
@@ -1118,7 +1118,7 @@ async function renderShare() {
     if (document.fonts) await document.fonts.load('600 30px "IBM Plex Sans Thai"', name).catch(() => {});
     drawQr(cv, lib, link, name);
     cv.classList.remove('hidden'); msg.remove(); save.disabled = false;
-    save.onclick = () => { const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = 'app-qr.png'; a.click(); };
+    save.onclick = () => saveCanvas(cv, 'app-qr.png');
   } catch (e) { msg.textContent = e.message; }
 }
 async function renderBusiness() {

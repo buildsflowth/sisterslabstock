@@ -688,3 +688,12 @@ html[data-fs="5"] { font-size: 125%; }
 .sys-tile > i { font-size: 1.3rem; color: var(--blue); background: var(--blue-50); width: 42px; height: 42px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .sys-tile strong { display: block; margin-bottom: 2px; }
 .sys-tile small { color: var(--muted); font-size: .8rem; line-height: 1.4; display: block; }
+/* ---------- iPhone / iPad ---------- */
+/* SweetAlert ตรึง body บน iOS ทำให้หน้าเด้งขึ้นบนสุดและบางครั้งเลื่อนไม่ได้หลังปิดหน้าต่าง */
+body.swal2-iosfix { position: static !important; top: auto !important; }
+@media (pointer: coarse) {
+  /* ช่องกรอกเล็กกว่า 16px ทำให้ iOS ซูมหน้าจอเองเมื่อแตะ */
+  input, select, textarea, .input, .select, .input-sm, .select-sm, .swal2-input, .swal2-textarea, .swal2-select { font-size: max(16px, 1rem) !important; }
+  .topbar { background: var(--bg); backdrop-filter: none; }
+  button, a, .dd-item, .btn { touch-action: manipulation; }
+}

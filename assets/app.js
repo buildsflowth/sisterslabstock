@@ -48,20 +48,29 @@ const statusOf = days => days < 0 ? 'Expired' : days <= 30 ? 'Critical' : days <
 const CLIENT_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
 const API_BASE = (() => { const b = ((window.STOCK_CONFIG || {}).apiBase || '').replace(/\/+$/, ''); return b ? b + '/' : 'api/'; })();
 let sessionExpiredShown = false;
+// iOS ตัดการเชื่อมต่อเมื่อพับแอป ทำให้คำขอค้างไม่มีวันจบ → จำกัดเวลารอ (อ่านข้อมูล 25 วิ · บันทึก 60 วิ)
+const isRead = fn => /^(get|vendorGet|vendorDashboard|resolveTenant)/.test(fn);
+const API_WAIT = { read: 25000, write: 60000 };
 
 async function api(fn, ...args) {
   const token = (S.session || {}).token || '';
-  let res, body;
+  let res, body, timedOut = false;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, isRead(fn) ? API_WAIT.read : API_WAIT.write);
+  const slow = () => new Error(isRead(fn) ? 'เซิร์ฟเวอร์ตอบช้าเกินไป กรุณาลองใหม่' : 'รอเซิร์ฟเวอร์นานเกินไป — รายการอาจบันทึกแล้ว กรุณาตรวจสอบประวัติก่อนทำซ้ำ');
   try {
     res = await fetch(API_BASE + fn, {
-      method: 'POST',
+      method: 'POST', signal: ctl.signal,
       headers: { 'Content-Type': 'application/json', 'X-Session-Token': token, 'X-Client-Id': CLIENT_ID, ...(TENANT ? { 'X-Tenant': TENANT } : {}) },
       body: JSON.stringify(args),
     });
   } catch (e) {
+    clearTimeout(timer);
+    if (timedOut) throw slow();
     throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — ตรวจสอบอินเทอร์เน็ต');
   }
-  try { body = await res.json(); } catch (e) { body = { error: `เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง (${res.status})` }; }
+  try { body = await res.json(); } catch (e) { if (timedOut) throw slow(); body = { error: `เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง (${res.status})` }; }
+  finally { clearTimeout(timer); }
   if (res.status === 401 && token && !sessionExpiredShown) {
     sessionExpiredShown = true;
     store.del('stock_session');
@@ -82,7 +91,22 @@ const TENANT = (() => {
   try { return JSON.parse(localStorage.getItem('stock_tenant') || '""') || ''; } catch (e) { return ''; }
 })();
 const fail = e => Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: e.message || String(e) });
-const loading = title => Swal.fire({ title, allowOutsideClick: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
+// บันทึกไฟล์ลงเครื่อง — iPhone/iPad เปิดไฟล์ทับหน้าแอปจนกดกลับไม่ได้ จึงส่งผ่านแผ่นแชร์ของระบบแทน
+async function saveFile(blob, name) {
+  const file = new File([blob], name, { type: blob.type });
+  if (isIOS() && navigator.canShare && navigator.canShare({ files: [file] })) {
+    await Swal.fire({ icon: 'success', title: 'ไฟล์พร้อมแล้ว', text: name, showCancelButton: true, cancelButtonText: 'ปิด', confirmButtonText: '<i class="bi bi-box-arrow-up"></i> เปิด / แชร์ไฟล์',
+      preConfirm: () => { navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') fail(e); }); } });
+    return;
+  }
+  const a = document.createElement('a'), url = URL.createObjectURL(blob);
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+const saveCanvas = (canvas, name) => canvas.toBlob(b => saveFile(b, name), 'image/png');
+const saveXlsx = (wb, name) => saveFile(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
+// สั่งหมุนทันที ไม่รอ didOpen — ถ้าหน้าต่างถัดไปเปิดเร็วมาก ตัวหมุนจะไปทับหน้าต่างนั้นจนไม่มีปุ่มปิด
+const loading = title => { const p = Swal.fire({ title, allowOutsideClick: false, showConfirmButton: false }); Swal.showLoading(); return p; };
 
 // ---------------------------------------------------------------- state
 const S = {
@@ -101,6 +125,7 @@ const can = role => S.session && RANK[S.session.role] >= RANK[role];
 async function loadAll(silent = true) {
   const btn = $('#btn-refresh i');
   btn && btn.classList.add('spin');
+  S.loading = (S.loading || 0) + 1;
   try {
     const [dash, lookups, products, docs] = await Promise.all([
       api('getFullDashboardData'), api('getWarehousesAndCategories'), api('getAllProducts'), api('getDocuments', { limit: 8 }),
@@ -115,7 +140,8 @@ async function loadAll(silent = true) {
   } catch (e) {
     if (!silent) fail(e); else console.warn(e);
   } finally {
-    btn && btn.classList.remove('spin');
+    S.loading--;
+    btn && !S.loading && btn.classList.remove('spin');
   }
 }
 
@@ -513,12 +539,12 @@ function startAutoRefresh() {
   autoTimer = setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     if (RT.connected && Date.now() - S.lastLoad < 300000) return;
-    loadAll(true);
+    if (!S.loading) loadAll(true);
   }, 30000);
   startRealtime();
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && S.session && Date.now() - S.lastLoad > 30000) loadAll(true);
+  if (document.visibilityState === 'visible' && S.session && !S.loading && Date.now() - S.lastLoad > 30000) loadAll(true);
 });
 
 // ---------------------------------------------------------------- global search
@@ -635,7 +661,7 @@ function downloadBarcode(bc) {
     const canvas = document.createElement('canvas');
     JsBarcode(canvas, bc, { format: 'CODE128', displayValue: true, fontSize: 18, margin: 12 });
     const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/png'); a.download = `barcode_${bc}.png`; a.click();
+    saveCanvas(canvas, `barcode_${bc}.png`);
   } catch (e) { fail(new Error('สร้างบาร์โค้ดไม่ได้: ' + e.message)); }
 }
 
@@ -1013,6 +1039,7 @@ function openScanner() {
     if (closed) return; closed = true;
     clearTimeout(timer);
     if (stream) stream.getTracks().forEach(t => t.stop());
+    video.srcObject = null;
     window.removeEventListener('hashchange', close); document.removeEventListener('visibilitychange', onHide);
     if (dlg.open) dlg.close(); dlg.remove();
   };
@@ -1050,10 +1077,20 @@ function openScanner() {
     if (closed) return;
     say('เล็งบาร์โค้ดให้อยู่ในกรอบ');
     let fails = 0;
+    // อ่านเฉพาะบริเวณกรอบและย่อภาพ (ผืนผ้าใบเดียวใช้ซ้ำ) เพื่อไม่ให้มือถือค้าง/หน่วยความจำเต็ม
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+    const grab = () => {
+      const vw = video.videoWidth, vh = video.videoHeight, view = Math.min(vw, vh * 4 / 3), sw = view * 0.9, sh = Math.min(vh, view * 0.45);
+      const k = Math.min(1, 800 / sw), w = Math.round(sw * k), h = Math.round(sh * k);
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      cx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h);
+      return cx.getImageData(0, 0, w, h);
+    };
     const tick = async () => {
-      if (closed) return;
+      if (closed) { cv.width = cv.height = 0; return; }
+      const t0 = performance.now();
       try {
-        const hits = video.readyState >= 2 ? await det.detect(video) : [];
+        const hits = video.readyState >= 2 && video.videoWidth ? await det.detect(grab()) : [];
         fails = 0;
         if (closed) return;
         if (hits.length) {
@@ -1062,7 +1099,7 @@ function openScanner() {
           last = code;
         }
       } catch (e) { if (++fails === 5 && !closed) say('ตัวอ่านบาร์โค้ดขัดข้อง กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่'); }
-      timer = setTimeout(tick, 120);
+      timer = setTimeout(tick, Math.max(120, (performance.now() - t0) * 2));
     };
     tick();
   })();
@@ -1337,7 +1374,7 @@ $('#mv-template-btn').addEventListener('click', () => {
   ]);
   ws['!cols'] = [12, 8, 16, 28, 14, 12, 8, 8, 12, 16, 14].map(w => ({ wch: w }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'รายการ');
-  XLSX.writeFile(wb, 'แบบฟอร์มนำเข้า_รับเข้า-เบิกออก.xlsx');
+  saveXlsx(wb, 'แบบฟอร์มนำเข้า_รับเข้า-เบิกออก.xlsx');
 });
 $('#mv-import-btn').addEventListener('click', () => $('#mv-import-file').click());
 $('#mv-import-file').addEventListener('change', e => {
@@ -1565,7 +1602,7 @@ $('#inv-excel').addEventListener('click', () => {
     ? rows.map(i => ({ 'บาร์โค้ด': i.barcode, 'ชื่อสินค้า': i.name, 'Lot': i.lot, 'วันหมดอายุ': i.exp, 'เหลือ (วัน)': i.days, 'สถานะ': stTh(i.status), 'หมวดหมู่': i.category, 'คลัง': i.warehouse, 'คงเหลือ': i.qty }))
     : rows.map(p => ({ 'บาร์โค้ด': p.barcode, 'ชื่อสินค้า': p.name, 'หมวดหมู่': p.category, 'คลัง': p.warehouse, 'จำนวน Lot': p.lots, 'หมดอายุเร็วสุด': p.exp, 'คงเหลือรวม': p.qty, 'จุดสั่งซื้อ': p.reorderPoint || '' }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'สินค้าคงคลัง');
-  XLSX.writeFile(wb, `สินค้าคงคลัง_${isoDate()}.xlsx`);
+  saveXlsx(wb, `สินค้าคงคลัง_${isoDate()}.xlsx`);
 });
 $('#inv-pdf').addEventListener('click', () => {
   const { rows } = inventoryRows();
@@ -1785,7 +1822,7 @@ $('#rp-excel').addEventListener('click', () => {
     while (wb.SheetNames.includes(sn)) sn = name.replace(/[\\/?*[\]:]/g, '_').slice(0, 26) + '_' + c++;
     XLSX.utils.book_append_sheet(wb, ws, sn);
   }
-  XLSX.writeFile(wb, `รายงานความเคลื่อนไหว_${$('#rp-start').value}_${$('#rp-end').value}.xlsx`);
+  saveXlsx(wb, `รายงานความเคลื่อนไหว_${$('#rp-start').value}_${$('#rp-end').value}.xlsx`);
 });
 $('#rp-pdf').addEventListener('click', () => {
   const rows = reportRows();
@@ -2190,6 +2227,7 @@ function compressPhoto(file, maxSide = 1600) {
       ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(stamp, w - tw - fs * 0.7, h - fs);
       let q = 0.8, data = c.toDataURL('image/jpeg', q);
       while (data.length > 850000 && q > 0.35) { q -= 0.1; data = c.toDataURL('image/jpeg', q); }
+      c.width = c.height = 0;   // คืนหน่วยความจำ (iOS จำกัดพื้นที่ canvas รวม)
       if (data.length > 850000) return reject(new Error(`${file.name}: รูปใหญ่เกินไป`));
       resolve(data);
     };
@@ -2581,19 +2619,28 @@ async function renderPdf(html, file, orientation, margin = [0.35, 0.35, 0.45, 0.
   root.style.width = orientation === 'portrait' ? '760px' : '1100px';
   root.innerHTML = `<div style="font-family:'IBM Plex Sans Thai',sans-serif;color:#1a1c20;padding:8px;background:#fff">${html}</div>`;
   loading('กำลังสร้าง PDF...');
+  // iOS สร้างภาพได้ไม่เกินราว 16 ล้านพิกเซล เกินนั้นจะค้างหรือได้หน้าว่าง → ลดความละเอียดตามความยาวเอกสาร
+  let scale = 2, blob = null;
+  if (isIOS()) {
+    scale = Math.min(2, Math.sqrt(15e6 / (root.offsetWidth * root.offsetHeight * 1.15)));
+    if (scale < 1) { root.innerHTML = ''; return Swal.fire({ icon: 'info', title: 'เอกสารยาวเกินไปสำหรับ iPhone/iPad', text: 'กรุณาเลือกข้อมูลให้น้อยลง หรือสร้าง PDF จากคอมพิวเตอร์' }); }
+  }
   // html2canvas เลื่อนภาพตามตำแหน่งที่เลื่อนหน้าจออยู่ (ทำให้หัวกระดาษตกลงมาเว้นที่ว่างด้านบน) → เลื่อนขึ้นบนสุดก่อน แล้วค่อยคืนตำแหน่งเดิม
   const sx = window.scrollX, sy = window.scrollY;
   window.scrollTo(0, 0);
   try {
-    await html2pdf().set({ margin, filename: file + '.pdf', image: { type: 'jpeg', quality: 0.96 },
-      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'in', format: 'a4', orientation }, pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' } })
+    const job = html2pdf().set({ margin, filename: file + '.pdf', image: { type: 'jpeg', quality: 0.96 },
+      html2canvas: { scale, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'in', format: 'a4', orientation }, pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' } })
       .from(root.firstChild).toPdf().get('pdf').then(pdf => {
         const n = pdf.internal.getNumberOfPages(), w = pdf.internal.pageSize.getWidth(), h = pdf.internal.pageSize.getHeight();
         for (let i = 1; i <= n; i++) { pdf.setPage(i); pdf.setFontSize(8); pdf.setTextColor(140); pdf.text(`Page ${i} / ${n}`, w - 0.35, h - 0.2, { align: 'right' }); }
-      }).save();
+        if (isIOS()) blob = pdf.output('blob');
+      });
+    await (isIOS() ? job : job.save());
     Swal.close();
   } catch (e) { fail(e); }
   finally { root.innerHTML = ''; window.scrollTo(sx, sy); }
+  if (blob) await saveFile(blob, file + '.pdf');
 }
 function printReport({ title, subtitle, file, kpis = [], cols, rows, align = {}, widths = {}, orientation = 'landscape' }) {
   const per = orientation === 'landscape' ? [16, 22] : [26, 32];
