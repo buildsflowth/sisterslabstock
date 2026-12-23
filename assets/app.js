@@ -122,7 +122,7 @@ const S = {
 const RANK = { Viewer: 1, User: 1.5, Staff: 2, Manager: 3, Admin: 4 };
 const can = role => S.session && RANK[S.session.role] >= RANK[role];
 // บทบาท User (รับเข้า/เบิกออกอย่างเดียว): เปิดได้เฉพาะหน้าเหล่านี้ — เซิร์ฟเวอร์ตรวจสิทธิ์ซ้ำทุกครั้ง
-const USER_PAGES = new Set(['move', 'docs', 'approvals', 'system', 'appearance', 'share', 'support']);
+const USER_PAGES = new Set(['move', 'docs', 'approvals', 'system', 'appearance', 'share', 'support', 'guide']);
 const isUserRole = () => !!S.session && S.session.role === 'User';
 const pageOk = page => !isUserRole() || USER_PAGES.has(page);
 

@@ -245,6 +245,7 @@ const NAV = [
   ['audit', 'shield-check', 'Audit log', 'Admin', 'audit', '[data-page="users"]'],
   ['appearance', 'palette', 'การแสดงผล', 'Viewer', null, '[data-page="users"]'],
   ['share', 'share', 'แชร์แอป', 'Viewer', null, '[data-page="appearance"]'],
+  ['guide', 'book', 'คู่มือใช้งาน', 'Viewer', null, '#sb-sys'],
   ['support', 'life-preserver', 'บริการ & แพ็กเกจ', 'Viewer', 'tenant'],
   ['vendor', 'shop', 'ผู้ขายระบบ', 'Admin', 'vendor', null, 'สำหรับผู้ขาย'],
 ];
@@ -958,6 +959,38 @@ async function renderSections({ fromData, changed } = {}) {
   };
   $('#sx-q', el).addEventListener('input', debounce(draw, 150));
   draw();
+}
+
+// ---------------------------------------------------------------- คู่มือใช้งาน (แยกตามบทบาทและส่วนงาน · เนื้อหาใน guide.js โหลดเมื่อเปิดหน้านี้)
+let guideJs = null, guideKey = '';
+const loadGuide = () => guideJs || (guideJs = new Promise((ok, bad) => {
+  const s = document.createElement('script'); s.src = 'assets/guide.js'; s.onload = () => ok(window.GUIDE);
+  s.onerror = () => { guideJs = null; s.remove(); bad(new Error('โหลดคู่มือไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่')); }; document.head.appendChild(s);
+}));
+const GD = { role: '', sec: '' };
+addPage('guide', 'คู่มือใช้งาน', 'วิธีใช้ตามบทบาทและส่วนงานของคุณ', renderGuide);
+async function renderGuide() {
+  const el = pageEl('guide'), secs = mySections(), who = S.session.username + '|' + S.session.role + '|' + secs;
+  if (GD.who !== who) { GD.who = who; GD.role = S.session.role.toLowerCase(); GD.sec = secs.length > 1 ? 'both' : secs[0] || 'none'; guideKey = ''; }
+  const key = [who, GD.role, GD.sec, secDefs().length].join('|');
+  if (guideKey === key && $('.gd-t', el)) return;          // ข้อมูลสต็อกรีเฟรชแล้ว: ไม่วาดใหม่ เพื่อไม่ให้หัวข้อที่เปิดอ่านอยู่ปิดลง
+  let G; try { G = await loadGuide(); } catch (e) { el.innerHTML = empty(e.message, 'wifi-off'); return; }
+  guideKey = key;
+  const g = G.build(GD.role, GD.sec), nm = c => esc(secName(c) || c), many = secs.length > 1;
+  const li = a => a.map(x => `<li>${x}</li>`).join('');
+  const seg = (id, label, opts, v) => `<div class="field"><span>${label}</span><div class="seg" id="${id}" role="group" aria-label="${label}">${opts.map(([c, t]) => `<button type="button" data-v="${c}"${c === v ? ' class="active" aria-pressed="true"' : ' aria-pressed="false"'}>${t}</button>`).join('')}</div></div>`;
+  const info = { main: ['น้ำยา ชุดตรวจ และเวชภัณฑ์', 'IN-20261223-001'], condom: ['ถุงยางอนามัยทุกขนาด และสินค้าที่เกี่ยวข้อง', 'IN-CD-20261223-001'] };
+  const show = GD.sec === 'both' ? secs : GD.sec === 'none' ? [] : [GD.sec];
+  el.innerHTML = `<div class="card"><div class="card-head"><h3>คู่มือบัญชี ${g.name}</h3></div><p class="muted" style="margin:0">${g.w}</p>
+      ${can('Manager') || many ? `<div class="gd-pick">${can('Manager') ? seg('gd-role', 'บทบาท', Object.entries(G.ROLES).filter(([, n]) => can(n)).reverse(), GD.role) : ''}${many ? seg('gd-sec', 'ส่วนที่จัดการ', [['both', 'ทั้ง 2 ส่วน'], ...secs.map(c => [c, nm(c)])], GD.sec) : ''}</div>` : ''}
+      ${show.filter(c => info[c]).length ? `<div class="gd-secs">${show.filter(c => info[c]).map(c => `<div><b><i class="bi bi-layers"></i> ${nm(c)}</b><span>ใช้กับ: ${info[c][0]}</span><span>เลขที่เอกสาร เช่น <span class="mono">${info[c][1]}</span></span></div>`).join('')}</div>` : ''}</div>
+    <div class="grid-2 gd-can"><div class="card"><h3><i class="bi bi-check-circle" style="color:var(--ok)"></i> ทำได้</h3><ul>${li(g.can)}</ul></div><div class="card"><h3><i class="bi bi-slash-circle" style="color:var(--crit)"></i> ${g.nt || 'ทำไม่ได้'}</h3><ul>${li(g.no)}</ul></div></div>
+    <h3 class="sec-title">กดหัวข้อเพื่อดูวิธีทำ</h3>
+    ${g.k.filter(t => !t.f || feat(t.f)).map(t => `<details class="card gd-t"><summary><i class="bi bi-${t.i}"></i><span>${t.t}</span><i class="bi bi-chevron-down"></i></summary><p class="gd-lead">${t.l}</p>
+      <div class="gd-shots">${t.s.map(([img, st, cap]) => `<figure>${cap ? `<h4>${cap}</h4>` : ''}<img src="${g.img(img)}" width="780" height="1720" loading="lazy" alt="ภาพหน้าจอ ${t.t}"><ol>${st.map((x, i) => `<li><i>${i + 1}</i><span>${x}</span></li>`).join('')}</ol></figure>`).join('')}</div>${t.n ? `<p class="gd-note">${t.n}</p>` : ''}</details>`).join('')}
+    <details class="card gd-t"><summary><i class="bi bi-question-circle"></i><span>ปัญหาที่พบบ่อย</span><i class="bi bi-chevron-down"></i></summary><dl class="gd-faq">${g.q.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></details>
+    <p class="muted small">ภาพในคู่มือใช้ข้อมูลตัวอย่าง ไม่ใช่ยอดสต็อกจริง</p>`;
+  for (const [id, k] of [['#gd-role', 'role'], ['#gd-sec', 'sec']]) $$(id + ' button', el).forEach(b => b.onclick = () => { GD[k] = b.dataset.v; renderGuide(); });
 }
 
 addPage('approvals', 'คำขออนุมัติ', 'การเบิกที่มีมูลค่าเกินวงเงิน และใบสั่งซื้อที่รออนุมัติ', renderApprovals, 'User');
