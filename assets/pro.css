@@ -130,3 +130,8 @@
 /* ---------- หน้าเข้าสู่ระบบ: ร้านค้า ---------- */
 .login-shop { margin-bottom: 14px; }
 .shop-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 20px; background: var(--beige); color: var(--beige-ink); font-size: .85rem; font-weight: 500; }
+
+/* ---------- แชร์แอป ---------- */
+.share-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; }
+.share-qr { display: grid; place-items: center; min-height: 260px; margin-bottom: 12px; }
+.share-qr canvas { width: min(260px, 100%); height: auto; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); }

@@ -243,13 +243,14 @@ const NAV = [
   ['alertsettings', 'bell', 'ตั้งค่าแจ้งเตือน', 'Admin', null, '[data-page="business"]'],
   ['audit', 'shield-check', 'Audit log', 'Admin', 'audit', '[data-page="users"]'],
   ['appearance', 'palette', 'การแสดงผล', 'Viewer', null, '[data-page="users"]'],
+  ['share', 'share', 'แชร์แอป', 'Viewer', null, '[data-page="appearance"]'],
   ['support', 'life-preserver', 'บริการ & แพ็กเกจ', 'Viewer', 'tenant'],
   ['vendor', 'shop', 'ผู้ขายระบบ', 'Admin', 'vendor', null, 'สำหรับผู้ขาย'],
 ];
 const navVisible = ([page, , , role, f]) => can(role) && (f === 'tenant' ? !!(PRO.info && PRO.info.tenant) : f === 'vendor' ? !!(PRO.info && PRO.info.vendor)
   : f === 'cost' ? feat('cost') && PRO.info && PRO.info.canSeeCost : !f || feat(f));
 // หน้าที่อยู่ใต้เมนู "ตั้งค่าระบบ"
-const SYS_PAGES = ['settings', 'business', 'alertsettings', 'users', 'appearance', 'audit'];
+const SYS_PAGES = ['settings', 'business', 'alertsettings', 'users', 'appearance', 'share', 'audit'];
 window.PRO_MENU = () => NAV.filter(n => navVisible(n) && !SYS_PAGES.includes(n[0])).map(n => [n[0], n[1], n[2]]);
 let sysOpen = null; // null = เปิดอัตโนมัติเมื่ออยู่ในหน้าตั้งค่า
 function syncSysMenu() {
@@ -1044,7 +1045,7 @@ function applyAccent(a) {
 // ---------------------------------------------------------------- ตั้งค่าระบบ (หน้ารวม) + การแสดงผล
 const SYS_DESC = { settings: 'อัตราการใช้ จุดสั่งซื้อ คลังและหมวดหมู่', business: 'ข้อมูลกิจการ วงเงินอนุมัติ สิทธิ์ดูต้นทุน งบประมาณ',
   alertsettings: 'อีเมลสรุปแจ้งเตือน ผู้รับ แจ้งเตือนบนมือถือ', users: 'สร้าง แก้ไข ลบบัญชีผู้ใช้ และบทบาท',
-  appearance: 'ขนาดตัวอักษรของบัญชีคุณ และเซ็ตสีแอป', audit: 'ประวัติการใช้งานว่าใครทำอะไร เมื่อไร' };
+  appearance: 'ขนาดตัวอักษรของบัญชีคุณ และเซ็ตสีแอป', share: 'ลิงก์และคิวอาร์โค้ดสำหรับเปิดแอป', audit: 'ประวัติการใช้งานว่าใครทำอะไร เมื่อไร' };
 addPage('system', 'ตั้งค่าระบบ', 'รวมการตั้งค่าทั้งหมดของระบบ', renderSystem);
 function renderSystem() {
   const links = $$('#sb-sys a[data-page]').filter(a => !a.classList.contains('hidden'));
@@ -1066,6 +1067,59 @@ function renderAppearance() {
     try { const res = await api('saveProSettings', { accent: a }); if (!res.success) throw new Error(res.message); PRO.info.accent = a; notify('เปลี่ยนเซ็ตสีแอปแล้ว', 'success'); }
     catch (e) { applyAccent(prev); $$('#ap-accent [data-accent]', el).forEach(x => x.classList.toggle('active', x.dataset.accent === prev)); fail(e); }
   });
+}
+// ---------------------------------------------------------------- แชร์แอป (ลิงก์ + คิวอาร์โค้ด)
+addPage('share', 'แชร์แอป', 'ส่งลิงก์หรือให้สแกนคิวอาร์โค้ดเพื่อเปิดแอป', renderShare);
+const QR_LIB = { src: 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', integrity: 'sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k' };
+let qrLib = null;
+function loadQrLib() {
+  if (!qrLib) {
+    qrLib = new Promise((ok, no) => {
+      const s = document.createElement('script');
+      s.src = QR_LIB.src; s.integrity = QR_LIB.integrity; s.crossOrigin = 'anonymous';
+      s.onload = () => ok(window.qrcode);
+      s.onerror = () => { s.remove(); no(new Error('สร้างคิวอาร์โค้ดไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต')); };
+      document.head.appendChild(s);
+    });
+    qrLib.catch(() => { qrLib = null; });
+  }
+  return qrLib;
+}
+const shareLink = () => location.origin + location.pathname.replace(/index\.html$/, '') + (TENANT ? '?shop=' + encodeURIComponent(TENANT) : '');
+// พื้นขาว-จุดดำเสมอ (แม้โหมดมืด) เพื่อให้กล้องทุกเครื่องอ่านได้
+function drawQr(canvas, lib, text, caption) {
+  const q = lib(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), cell = Math.floor(640 / (n + 8)), size = cell * (n + 8), cap = 56;
+  canvas.width = size; canvas.height = size + cap;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, size, size + cap); c.fillStyle = '#000';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) c.fillRect((x + 4) * cell, (y + 4) * cell, cell, cell);
+  c.textAlign = 'center'; c.font = '600 30px "IBM Plex Sans Thai", sans-serif'; c.fillText(caption, size / 2, size + 16, size - 40);
+}
+async function renderShare() {
+  const el = pageEl('share'), link = shareLink(), t = PRO.info && PRO.info.tenant, name = t ? (t.brand || {}).name || t.name || 'SistersLabStock' : 'SistersLabStock';
+  el.innerHTML = `<div class="share-grid">
+    <div class="card"><div class="card-head"><h3><i class="bi bi-link-45deg"></i> ลิงก์แอป</h3></div>
+      <div class="input-group"><input class="input" id="sh-link" readonly value="${esc(link)}" aria-label="ลิงก์แอป"><button class="btn btn-ghost" id="sh-copy"><i class="bi bi-clipboard"></i> คัดลอก</button></div>
+      ${navigator.share ? '<button class="btn btn-primary btn-block" id="sh-share" style="margin-top:12px"><i class="bi bi-share"></i> แชร์ลิงก์</button>' : ''}
+      <p class="small muted" style="margin-top:12px">ผู้รับต้องมีบัญชีผู้ใช้ที่ Admin สร้างให้ก่อน จึงจะเข้าสู่ระบบได้</p></div>
+    <div class="card"><div class="card-head"><h3><i class="bi bi-qr-code"></i> คิวอาร์โค้ด</h3></div>
+      <div class="share-qr"><canvas id="sh-qr" class="hidden" role="img" aria-label="คิวอาร์โค้ดสำหรับเปิดแอป"></canvas><p class="muted" id="sh-qr-msg">กำลังสร้างคิวอาร์โค้ด…</p></div>
+      <button class="btn btn-ghost btn-block" id="sh-save" disabled><i class="bi bi-download"></i> บันทึกรูปคิวอาร์โค้ด</button>
+      <p class="small muted" style="margin-top:12px">ใช้กล้องมือถือสแกนเพื่อเปิดแอป หรือบันทึกรูปไปพิมพ์ติดไว้ได้</p></div></div>`;
+  $('#sh-link', el).onfocus = e => e.target.select();
+  $('#sh-copy', el).onclick = () => copyText(link);
+  if (navigator.share) $('#sh-share', el).onclick = async () => {
+    try { await navigator.share({ title: name, text: `เปิดแอป ${name}`, url: link }); } catch (e) { if (e.name !== 'AbortError') copyText(link); }
+  };
+  const cv = $('#sh-qr', el), msg = $('#sh-qr-msg', el), save = $('#sh-save', el);
+  try {
+    const lib = await loadQrLib();
+    if (document.fonts) await document.fonts.load('600 30px "IBM Plex Sans Thai"', name).catch(() => {});
+    drawQr(cv, lib, link, name);
+    cv.classList.remove('hidden'); msg.remove(); save.disabled = false;
+    save.onclick = () => { const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = 'app-qr.png'; a.click(); };
+  } catch (e) { msg.textContent = e.message; }
 }
 async function renderBusiness() {
   const el = pageEl('business');
