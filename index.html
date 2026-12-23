@@ -77,7 +77,7 @@
     <nav class="sb-nav" id="sb-nav">
       <a href="#/dashboard" data-page="dashboard"><i class="bi bi-grid-1x2"></i><span>ภาพรวม</span></a>
       <div class="sb-group">งานประจำวัน</div>
-      <a href="#/move" data-page="move" data-role="Staff"><i class="bi bi-arrow-left-right"></i><span>รับเข้า / เบิกออก</span></a>
+      <a href="#/move" data-page="move" data-role="User"><i class="bi bi-arrow-left-right"></i><span>รับเข้า / เบิกออก</span></a>
       <a href="#/docs" data-page="docs"><i class="bi bi-journal-text"></i><span>ประวัติเอกสาร</span></a>
       <div class="sb-group">คลังสินค้า</div>
       <a href="#/inventory" data-page="inventory"><i class="bi bi-box-seam"></i><span>สินค้าคงคลัง</span></a>
@@ -105,6 +105,7 @@
   <main class="main">
     <header class="topbar">
       <div class="tb-title">
+        <button type="button" class="sec-chip hidden" id="tb-sec"></button>
         <h1 id="page-title">ภาพรวม</h1>
         <p id="page-sub" class="muted"></p>
       </div>
@@ -468,10 +469,12 @@
                 <div class="role-cards" id="us-role">
                   <label><input type="radio" name="role" value="Admin"><span><strong>Admin</strong><small>ใช้ได้ทุกเมนู</small></span></label>
                   <label><input type="radio" name="role" value="Manager"><span><strong>Manager</strong><small>ผู้จัดการ: อนุมัติ จัดซื้อ ตั้งค่า Stock/ธุรกิจ</small></span></label>
-                  <label><input type="radio" name="role" value="Staff" checked><span><strong>Staff</strong><small>รับเข้า/เบิกออก ได้</small></span></label>
+                  <label><input type="radio" name="role" value="Staff" checked><span><strong>Staff</strong><small>รับ/เบิก ตรวจนับ โอนย้าย สั่งซื้อ</small></span></label>
+                  <label><input type="radio" name="role" value="User"><span><strong>User</strong><small>รับเข้า/เบิกออกอย่างเดียว แก้ได้เฉพาะเอกสารของตัวเอง</small></span></label>
                   <label><input type="radio" name="role" value="Viewer"><span><strong>Viewer</strong><small>ดูข้อมูลอย่างเดียว</small></span></label>
                 </div>
               </div>
+              <div class="field hidden" id="us-sec-wrap"><span>ส่วนงานที่ทำได้</span><div class="sec-checks" id="us-sec"></div></div>
               <label class="check"><input type="checkbox" id="us-alert"> รับการแจ้งเตือนทางอีเมล</label>
               <div class="form-error" id="us-error"></div>
               <button class="btn btn-primary btn-block"><i class="bi bi-person-plus"></i> สร้างบัญชี</button>
@@ -498,7 +501,8 @@
   <!-- Mobile bottom navigation -->
   <nav class="bottom-nav" id="bottom-nav">
     <a href="#/dashboard" data-page="dashboard"><i class="bi bi-grid-1x2"></i><span>ภาพรวม</span></a>
-    <a href="#/move" data-page="move" data-role="Staff"><i class="bi bi-arrow-left-right"></i><span>รับ/เบิก</span></a>
+    <a href="#/move" data-page="move" data-role="User"><i class="bi bi-arrow-left-right"></i><span>รับ/เบิก</span></a>
+    <a href="#/docs" data-page="docs" data-only="User" class="hidden"><i class="bi bi-journal-text"></i><span>เอกสาร</span></a>
     <a href="#/inventory" data-page="inventory"><i class="bi bi-box-seam"></i><span>คงคลัง</span></a>
     <a href="#/alerts" data-page="alerts"><i class="bi bi-hourglass-split"></i><span>แจ้งเตือน</span><em class="hidden" id="bn-alert-count"></em></a>
     <button type="button" id="bn-more"><i class="bi bi-list"></i><span>เพิ่มเติม</span></button>
