@@ -956,6 +956,119 @@ $('#mv-search-results').addEventListener('mousedown', e => {
   else pickProduct(MV.results[+it.dataset.i]);
 });
 $('#mv-search').addEventListener('blur', () => setTimeout(() => $('#mv-search-results').classList.add('hidden'), 150));
+// --- สแกนบาร์โค้ดด้วยกล้อง (โหลดตัวอ่านเมื่อกดใช้ครั้งแรก)
+const SCAN_LIB = { src: 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.js', integrity: 'sha384-SC+eeXw6D/wcY+7WXZ/FOrAewXC8KjstorLGl/wE/i/pnh5n3WzfaIuDyOHylAof', wasm: 'https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.9/dist/reader/' };
+const SCAN_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code', 'data_matrix'];
+let scanDetector = null;
+function loadScanDetector() {
+  if (!scanDetector) {
+    scanDetector = new Promise((ok, no) => {
+      const s = document.createElement('script');
+      s.src = SCAN_LIB.src; s.integrity = SCAN_LIB.integrity; s.crossOrigin = 'anonymous';
+      s.onload = () => {
+        try {
+          const B = window.BarcodeDetectionAPI;
+          B.setZXingModuleOverrides({ locateFile: f => SCAN_LIB.wasm + f });
+          ok(new B.BarcodeDetector({ formats: SCAN_FORMATS }));
+        } catch (e) { no(e); }
+      };
+      s.onerror = () => { s.remove(); no(new Error('โหลดตัวอ่านบาร์โค้ดไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต')); };
+      document.head.appendChild(s);
+    });
+    scanDetector.catch(() => { scanDetector = null; });   // ให้กดลองใหม่ได้
+  }
+  return scanDetector;
+}
+// รหัสที่อ่านได้ → รหัสที่อาจบันทึกไว้ในระบบ (UPC-A กับ EAN-13 ต่างกันแค่ 0 นำหน้า · GS1 บนกล่องยามี GTIN อยู่หลัง 01)
+function scanCandidates(raw) {
+  const code = String(raw).replace(/^\x1d+/, '').trim(), list = [code];
+  const gs1 = code.length > 16 && /^01(\d{14})/.exec(code);
+  if (gs1) list.push(gs1[1].replace(/^0/, ''), gs1[1], gs1[1].replace(/^00/, ''));
+  else if (/^\d{12}$/.test(code)) list.push('0' + code);
+  else if (/^0\d{12}$/.test(code)) list.push(code.slice(1));
+  return { list, code: gs1 ? list[1] : code };
+}
+function useScannedCode(raw) {
+  const { list, code } = scanCandidates(raw);
+  for (const c of list) {
+    const p = S.products.find(x => String(x.barcode).toLowerCase() === c.toLowerCase());
+    if (p) { toast(`สแกนแล้ว: ${p.name}`); return pickProduct(p); }
+  }
+  if (MV.mode === 'IN') { toast(`ไม่พบ ${code} ในระบบ — กรอกเป็นสินค้าใหม่`, 'info'); pickNewProduct(code, true); }
+  else { closePicker(); toast(`ไม่พบบาร์โค้ด ${code} ในระบบ`, 'warning'); }
+}
+function openScanner() {
+  if ($('#scan-dlg')) return;
+  const dlg = document.createElement('dialog');
+  dlg.id = 'scan-dlg'; dlg.className = 'scan-dlg'; dlg.setAttribute('aria-label', 'สแกนบาร์โค้ด');
+  dlg.innerHTML = `<div class="scan-top"><strong>สแกนบาร์โค้ด</strong><button type="button" class="btn btn-ghost btn-sm btn-icon" id="scan-close" aria-label="ปิด"><i class="bi bi-x-lg"></i></button></div>
+    <div class="scan-view"><video id="scan-video" playsinline muted></video><div class="scan-frame"></div></div>
+    <p class="scan-msg" id="scan-msg" role="status">กำลังเปิดกล้อง…</p>
+    <div class="scan-actions"><button type="button" class="btn btn-ghost hidden" id="scan-torch"><i class="bi bi-lightning-charge"></i> ไฟฉาย</button>
+      <label class="btn btn-ghost"><i class="bi bi-image"></i> ใช้รูปถ่าย<input type="file" id="scan-file" accept="image/*" class="hidden"></label></div>`;
+  document.body.appendChild(dlg);
+  const video = $('#scan-video', dlg), say = t => { $('#scan-msg', dlg).textContent = t; };
+  let stream = null, closed = false, timer = 0, last = '';
+  const close = () => {
+    if (closed) return; closed = true;
+    clearTimeout(timer);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    window.removeEventListener('hashchange', close); document.removeEventListener('visibilitychange', onHide);
+    if (dlg.open) dlg.close(); dlg.remove();
+  };
+  const onHide = () => { if (document.hidden && stream) close(); };   // พับจอ/สลับแอพ: ปิดกล้อง
+  const found = code => { close(); if (navigator.vibrate) navigator.vibrate(80); useScannedCode(code); };
+  window.addEventListener('hashchange', close); document.addEventListener('visibilitychange', onHide);
+  dlg.addEventListener('close', close);
+  $('#scan-close', dlg).onclick = close;
+  $('#scan-file', dlg).onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    say('กำลังอ่านรูป…');
+    try {
+      const hits = await (await loadScanDetector()).detect(f);
+      if (closed) return;
+      if (hits.length) found(hits[0].rawValue); else say('ไม่พบบาร์โค้ดในรูป ลองถ่ายให้ชัดและใกล้ขึ้น');
+    } catch (err) { if (!closed) say(err.message || 'อ่านรูปไม่สำเร็จ'); }
+  };
+  dlg.showModal();
+  const camError = e => ({ NotAllowedError: 'ยังไม่ได้อนุญาตให้ใช้กล้อง — เปิดสิทธิ์กล้องในการตั้งค่าเบราว์เซอร์ หรือกด "ใช้รูปถ่าย"',
+    NotFoundError: 'ไม่พบกล้องในเครื่องนี้ — กด "ใช้รูปถ่าย" หรือใช้เครื่องสแกน', NotReadableError: 'กล้องกำลังถูกแอพอื่นใช้อยู่ ปิดแอพนั้นแล้วลองใหม่' }[e.name] || 'เปิดกล้องไม่สำเร็จ — กด "ใช้รูปถ่าย" แทนได้');
+  (async () => {
+    try {
+      if (!navigator.mediaDevices) throw new Error('no camera api');
+      const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      if (closed) return st.getTracks().forEach(t => t.stop());
+      stream = st; video.srcObject = st; await video.play();
+    } catch (e) { if (!closed) { dlg.classList.add('no-cam'); say(camError(e)); } return; }
+    const track = stream.getVideoTracks()[0], caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.torch) {
+      let on = false; const b = $('#scan-torch', dlg); b.classList.remove('hidden');
+      b.onclick = async () => { try { await track.applyConstraints({ advanced: [{ torch: !on }] }); on = !on; b.classList.toggle('active', on); } catch (e) { b.classList.add('hidden'); } };
+    }
+    let det; say('กำลังเตรียมตัวอ่าน…');
+    try { det = await loadScanDetector(); } catch (e) { if (!closed) say(e.message); return; }
+    if (closed) return;
+    say('เล็งบาร์โค้ดให้อยู่ในกรอบ');
+    let fails = 0;
+    const tick = async () => {
+      if (closed) return;
+      try {
+        const hits = video.readyState >= 2 ? await det.detect(video) : [];
+        fails = 0;
+        if (closed) return;
+        if (hits.length) {
+          const code = hits[0].rawValue;
+          if (code && code === last) return found(code);     // ต้องอ่านได้ตรงกัน 2 ครั้ง กันอ่านผิด
+          last = code;
+        }
+      } catch (e) { if (++fails === 5 && !closed) say('ตัวอ่านบาร์โค้ดขัดข้อง กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่'); }
+      timer = setTimeout(tick, 120);
+    };
+    tick();
+  })();
+}
+if ($('#mv-scan-btn')) $('#mv-scan-btn').addEventListener('click', openScanner);
+
 
 function closePicker() { MV.picked = null; $('#mv-picker').classList.add('hidden'); $('#mv-picker').innerHTML = ''; $('#mv-hint').classList.remove('hidden'); }
 
@@ -986,10 +1099,10 @@ async function pickProduct(p) {
     } catch (e) { MV.picked.lots = []; renderPicker(); }
   }
 }
-function pickNewProduct(q) {
+function pickNewProduct(q, isCode = false) {
   $('#mv-search-results').classList.add('hidden');
   $('#mv-search').value = '';
-  const looksBarcode = /^[0-9A-Za-z-]{4,}$/.test(q) && !/\s/.test(q) && /\d/.test(q);
+  const looksBarcode = isCode || /^[0-9A-Za-z-]{4,}$/.test(q) && !/\s/.test(q) && /\d/.test(q);
   MV.picked = { mode: 'IN', isNew: true, barcode: looksBarcode ? q : '', name: looksBarcode ? '' : q, lots: [], qty: 1, lot: '', exp: '', category: '', warehouse: MV.warehouse.IN || '' };
   renderPicker();
 }
