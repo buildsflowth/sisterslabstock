@@ -709,3 +709,17 @@ body.swal2-iosfix { position: static !important; top: auto !important; }
 .r-User { color: var(--warn); background: var(--warn-bg); }
 .role-user .tb-search { display: none; }
 .role-user .field:has(#pk-cost) { display: none; }
+
+/* ---------- รับเข้า: ช่องที่ระบบเติมให้ ---------- */
+.auto-place { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: .9rem; }
+.auto-place > i { color: var(--blue); }
+.auto-place > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.auto-place small { display: block; color: var(--muted); }
+.bc-field { display: flex; gap: 6px; }
+.bc-field .input { flex: 1; min-width: 0; }
+.field > label[for=pk-barcode] { font-size: .82rem; font-weight: 500; color: var(--ink-2); }
+.pk-dup:empty { display: none; }
+.pk-dup { color: var(--warn); }
+.new-codes { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; text-align: left; font-size: .92rem; display: grid; gap: 6px; }
+.new-codes div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.new-codes .btn { justify-self: start; }

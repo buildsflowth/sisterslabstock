@@ -717,13 +717,13 @@ async function openPo(poNo) {
 async function receivePo(p) {
   const left = p.items.map(i => ({ ...i, left: Math.max(0, Math.round((i.qty - i.received) * 100) / 100) })).filter(i => i.left > 0);
   const lines = left.length ? left : p.items.map(i => ({ ...i, left: 0 }));
-  const catOf = bc => (S.inventory.find(i => i.barcode === bc) || S.depleted && S.depleted.find(i => i.barcode === bc) || {}).category || S.categories[0] || '';
-  const whOpts = sel => S.warehouses.map(w => `<option ${w === sel ? 'selected' : ''}>${esc(w)}</option>`).join('');
+  const catOf = bc => (S.inventory.find(i => i.barcode === bc) || S.depleted && S.depleted.find(i => i.barcode === bc) || {}).category || '';
+  const whOpts = sel => '<option value="">อัตโนมัติ (ตามสินค้า)</option>' + S.warehouses.map(w => `<option ${w === sel ? 'selected' : ''}>${esc(w)}</option>`).join('');
   const r = await Swal.fire({
     title: `รับของตาม ${p.poNo}`, width: 980,
     html: `<p class="swal-left muted small">กรอก Lot และวันหมดอายุของแต่ละรายการ · จำนวนเริ่มต้น = ยอดที่ยังค้างรับ · ใส่ 0 = ยังไม่รับรายการนั้น</p>
       <div class="swal-left form-grid g2" style="margin-bottom:10px"><label class="field"><span>วันที่รับ</span><input type="date" class="input" id="rv-date" value="${isoDate()}"></label>
-        <label class="field"><span>คลังที่รับเข้า</span><select class="select" id="rv-wh">${whOpts(MV.warehouse.IN || S.warehouses[0])}</select></label></div>
+        <label class="field"><span>คลังที่รับเข้า</span><select class="select" id="rv-wh">${whOpts(MV.warehouse.IN)}</select></label></div>
       <div class="swal-summary"><table class="tbl"><thead><tr><th>สินค้า</th><th>Lot *</th><th>วันหมดอายุ *</th><th class="num">จำนวน</th><th class="num">ราคา/หน่วย</th></tr></thead><tbody>
       ${lines.map((i, n) => `<tr><td class="prod-cell"><strong>${esc(i.name)}</strong><small>ค้างรับ ${fmt(i.left)}</small></td>
         <td><input class="input input-sm mono" data-lot="${n}" style="width:110px"></td><td><input type="date" class="input input-sm" data-exp="${n}"></td>

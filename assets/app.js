@@ -941,20 +941,22 @@ function renderChart() {
 // ---------------------------------------------------------------- MOVE (IN / OUT)
 const draftKey = () => 'stock_move_draft_v2' + (BOOT_SECTION === 'main' ? '' : '_' + BOOT_SECTION);   // รายการค้างแยกตามส่วนงาน
 const MV = Object.assign({ mode: 'IN', carts: { IN: [], OUT: [] }, warehouse: { IN: '', OUT: '' }, note: { IN: '', OUT: '' } }, store.get(draftKey()) || {});
+if (!MV.auto) { MV.auto = 1; MV.warehouse.IN = ''; }   // เดิมระบบจำคลังของสินค้าตัวแรกไว้เอง → เริ่มใหม่เป็น "อัตโนมัติ"
 MV.picked = null; MV.searchIdx = 0;
-const saveDraft = () => store.set(draftKey(), { mode: MV.mode, carts: MV.carts, warehouse: MV.warehouse, note: MV.note });
+const saveDraft = () => store.set(draftKey(), { mode: MV.mode, carts: MV.carts, warehouse: MV.warehouse, note: MV.note, auto: 1 });
 const cart = () => MV.carts[MV.mode];
-const lineKey = l => `${l.barcode}\u0000${l.lotNo}\u0000${l.warehouse}`;
+const lineKey = l => `${l.barcode || 'ใหม่:' + String(l.productName).toLowerCase()}\u0000${l.lotNo}\u0000${l.warehouse}`;
 const inCartQty = (barcode, lot, wh, exceptIdx = -1) => cart().reduce((s, l, i) => i !== exceptIdx && l.barcode === barcode && l.lotNo === lot && l.warehouse === wh ? s + num(l.qty) : s, 0);
 const lotStock = (barcode, lot, wh) => { const it = S.inventory.find(i => i.barcode === barcode && i.lot === lot && i.warehouse === wh); return it ? it.qty : 0; };
 
+// คลังของเอกสาร: ไม่บังคับ — รับเข้า = ใช้คลังประจำของสินค้า · เบิกออก = ใช้คลังของ Lot ที่เลือก
+const whOptions = v => `<option value="">${MV.mode === 'IN' ? 'อัตโนมัติ (ตามสินค้า)' : 'ทุกคลัง'}</option>` + S.warehouses.map(w => `<option ${w === v ? 'selected' : ''}>${esc(w)}</option>`).join('');
 function renderMove({ params, changed, fromData }) {
   // ข้อมูลรีเฟรชเบื้องหลัง (เช่น เรียลไทม์): อย่าวาดฟอร์มใหม่ เพื่อไม่ให้สิ่งที่ผู้ใช้กำลังพิมพ์หาย
   if (fromData && !changed) {
     const whSel = $('#mv-warehouse');
     if (document.activeElement !== whSel) {
-      const v = MV.warehouse[MV.mode] || whSel.value;
-      whSel.innerHTML = `<option value="">— เลือกคลัง —</option>` + S.warehouses.map(w => `<option ${w === v ? 'selected' : ''}>${esc(w)}</option>`).join('');
+      whSel.innerHTML = whOptions(MV.warehouse[MV.mode]);
     }
     if (cart().length) renderCartTotalsOnly();
     return;
@@ -971,8 +973,7 @@ function renderMove({ params, changed, fromData }) {
     em.textContent = n ? `${n} รายการค้าง` : ''; em.classList.toggle('hidden', !n || b.dataset.mode === MV.mode);
   });
   // warehouses
-  const whSel = $('#mv-warehouse'), whVal = MV.warehouse[MV.mode] || whSel.value;
-  whSel.innerHTML = `<option value="">— เลือกคลัง —</option>` + S.warehouses.map(w => `<option ${w === whVal ? 'selected' : ''}>${esc(w)}</option>`).join('');
+  $('#mv-warehouse').innerHTML = whOptions(MV.warehouse[MV.mode]);
   $('#mv-note').value = MV.note[MV.mode] || '';
   $('#mv-search').placeholder = MV.mode === 'IN' ? 'สแกนบาร์โค้ด หรือพิมพ์ชื่อสินค้าที่จะรับเข้า แล้วกด Enter' : 'สแกนบาร์โค้ด หรือพิมพ์ชื่อสินค้าที่จะเบิก แล้วกด Enter';
   const bc = changed && params.get('bc');
@@ -990,7 +991,7 @@ $('#mode-switch').addEventListener('click', e => {
   renderMove({ params: new URLSearchParams(), changed: false });
   $('#mv-search').focus();
 });
-$('#mv-warehouse').addEventListener('change', e => { MV.warehouse[MV.mode] = e.target.value; saveDraft(); if (MV.picked) renderPicker(); });
+$('#mv-warehouse').addEventListener('change', e => { MV.warehouse[MV.mode] = e.target.value; saveDraft(); if (MV.picked) { if (MV.mode === 'IN') MV.picked.warehouse = e.target.value || MV.picked.autoWh || ''; renderPicker(); } });
 $('#mv-note').addEventListener('input', e => { MV.note[MV.mode] = e.target.value; saveDraft(); });
 
 // --- product search
@@ -1083,16 +1084,20 @@ function scanCandidates(raw) {
   return { list, code: gs1 ? list[1] : code };
 }
 function useScannedCode(raw) {
-  const { list, code } = scanCandidates(raw);
+  const { list, code } = scanCandidates(raw), P = MV.picked;
   for (const c of list) {
     const p = S.products.find(x => String(x.barcode).toLowerCase() === c.toLowerCase());
     if (p) { toast(`สแกนแล้ว: ${p.name}`); return pickProduct(p); }
   }
+  // กำลังกรอกสินค้าใหม่ที่ยังไม่มีบาร์โค้ด: เติมรหัสลงฟอร์มเดิม ไม่ล้างชื่อที่พิมพ์ไว้
+  if (MV.mode === 'IN' && P && P.isNew && (!P.barcode || scanFill)) { P.barcode = code; toast(`ใส่บาร์โค้ด ${code} แล้ว`); return renderPicker(); }
   if (MV.mode === 'IN' && !isUserRole()) { toast(`ไม่พบ ${code} ในระบบ — กรอกเป็นสินค้าใหม่`, 'info'); pickNewProduct(code, true); }
   else { closePicker(); toast(`ไม่พบบาร์โค้ด ${code} ในระบบ`, 'warning'); }
 }
-function openScanner() {
+let scanFill = false;   // true = กดสแกนจากช่องบาร์โค้ดในฟอร์มสินค้าใหม่
+function openScanner(e) {
   if ($('#scan-dlg')) return;
+  scanFill = e === true;
   const dlg = document.createElement('dialog');
   dlg.id = 'scan-dlg'; dlg.className = 'scan-dlg'; dlg.setAttribute('aria-label', 'สแกนบาร์โค้ด');
   dlg.innerHTML = `<div class="scan-top"><strong>สแกนบาร์โค้ด</strong><button type="button" class="btn btn-ghost btn-sm btn-icon" id="scan-close" aria-label="ปิด"><i class="bi bi-x-lg"></i></button></div>
@@ -1195,14 +1200,50 @@ async function pickProduct(p) {
       const d = await api('getProductDetails', p.barcode);
       if (!MV.picked || MV.picked.barcode !== p.barcode) return;
       MV.picked.lots = d.lots || [];
-      MV.picked.category = MV.picked.category || d.category || '';
-      if (!MV.picked.warehouse) MV.picked.warehouse = d.warehouse || '';
+      applyPlace(MV.picked, d);
       // ราคาทุนล่าสุด/ราคาตั้งต้นของสินค้า (ใช้เป็นค่าเริ่มต้นของช่องราคาทุน)
       if (MV.picked.cost === undefined || MV.picked.cost === '') MV.picked.cost = d.lastCost || d.defaultCost || '';
       MV.picked.unit = d.unit || '';
       renderPicker();
     } catch (e) { MV.picked.lots = []; renderPicker(); }
   }
+}
+// คลัง/หมวดหมู่ที่ระบบเสนอ — ใช้เฉพาะช่องที่ผู้ใช้ยังไม่ได้เลือกเอง
+function applyPlace(P, d) {
+  P.autoWh = d.warehouse || ''; P.guessed = !!d.guessed;
+  if (!P.whSet) P.warehouse = MV.warehouse.IN || P.autoWh;
+  if (!P.catSet) P.category = d.category || '';
+}
+// สินค้าใหม่: ถามเซิร์ฟเวอร์จากชื่อ (ถ้าชื่อตรงกับสินค้าที่มีอยู่แล้ว จะได้สินค้านั้นกลับมา)
+async function suggestPlace(P) {
+  const name = P.name.trim(); if (!name || P.askedFor === name) return P.asking;
+  P.askedFor = name;
+  return P.asking = (async () => {
+    try {
+      const d = await api('getProductDetails', name);
+      if (P.askedFor !== name) return;
+      P.found = d.barcode ? { barcode: d.barcode, name: d.name } : null;
+      applyPlace(P, d);
+      if (MV.picked === P) drawPlace();
+    } catch (e) { P.askedFor = ''; }   // ไม่สำเร็จ: ปล่อยว่างไว้ เซิร์ฟเวอร์เติมให้ตอนบันทึก
+  })();
+}
+function drawPlace() {
+  const P = MV.picked, el = $('#pk-place'); if (!P || !el) return;
+  if (P.editPlace) {
+    el.innerHTML = `<div class="form-grid g2">
+        <label class="field"><span>คลังที่จัดเก็บ</span><select class="select" id="pk-wh"><option value="">อัตโนมัติ</option>${S.warehouses.map(w => `<option ${w === P.warehouse ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select></label>
+        <label class="field"><span>หมวดหมู่</span><select class="select" id="pk-cat"><option value="">อัตโนมัติ</option>${S.categories.map(c => `<option ${c === P.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>`;
+    $('#pk-wh').onchange = e => { P.warehouse = e.target.value; P.whSet = !!e.target.value; };
+    $('#pk-cat').onchange = e => { P.category = e.target.value; P.catSet = !!e.target.value; };
+  } else {
+    const show = v => v ? `<b>${esc(v)}</b>` : '<span class="muted">ระบบเลือกให้</span>';
+    el.innerHTML = `<div class="auto-place"><i class="bi bi-magic"></i><div>คลัง ${show(P.warehouse)} · หมวดหมู่ ${show(P.category)}${P.guessed && P.category ? '<small>เลือกให้จากชื่อสินค้า ตรวจดูก่อนเพิ่ม</small>' : ''}</div>
+      <button type="button" class="btn btn-ghost btn-sm" id="pk-place-edit">เปลี่ยน</button></div>`;
+    $('#pk-place-edit').onclick = () => { P.editPlace = true; drawPlace(); $('#pk-wh').focus(); };
+  }
+  const dup = $('#pk-dup');
+  if (dup) dup.textContent = !P.found ? '' : P.barcode.trim() && P.barcode.trim() !== P.found.barcode ? `มีชื่อ "${P.found.name}" แล้ว (${P.found.barcode}) ถ้าบันทึก จะเป็นอีกบาร์โค้ดของชื่อนี้` : `มี "${P.found.name}" ในระบบแล้ว (${P.found.barcode}) ระบบจะรับเข้าเป็นสินค้าเดิม`;
 }
 function pickNewProduct(q, isCode = false) {
   $('#mv-search-results').classList.add('hidden');
@@ -1229,7 +1270,7 @@ function renderPicker(loadingLots = false) {
   if (!P) return closePicker();
   $('#mv-hint').classList.add('hidden');
   box.classList.remove('hidden');
-  const head = `<div class="picker-head"><div>${P.isNew ? '<strong>สินค้าใหม่</strong><small>กรอกบาร์โค้ดและชื่อสินค้า</small>' : `<strong>${esc(P.name)}</strong><small class="mono">${esc(P.barcode)}</small>`}</div>
+  const head = `<div class="picker-head"><div>${P.isNew ? '<strong>สินค้าใหม่</strong><small>กรอกชื่อสินค้า ถ้าไม่มีบาร์โค้ด ระบบสร้างให้</small>' : `<strong>${esc(P.name)}</strong><small class="mono">${esc(P.barcode)}</small>`}</div>
     <button class="btn btn-ghost btn-sm btn-icon" id="pk-close" title="ยกเลิก"><i class="bi bi-x-lg"></i></button></div>`;
   let body = '';
   if (MV.mode === 'OUT') {
@@ -1254,15 +1295,14 @@ function renderPicker(loadingLots = false) {
   } else {
     const lotOptions = (P.lots || []).map(l => `<option value="${esc(l.lot)}">${l.exp ? 'Exp ' + esc(l.exp) : ''}${l.qty ? ' · คงเหลือ ' + fmt(l.qty) : ''}</option>`).join('');
     body = `${P.isNew ? `<div class="form-grid g2">
-        <label class="field"><span>บาร์โค้ด <em class="req">*</em></span><input class="input mono" id="pk-barcode" value="${esc(P.barcode)}"></label>
-        <label class="field"><span>ชื่อสินค้า <em class="req">*</em></span><input class="input" id="pk-name" value="${esc(P.name)}"></label></div>` : ''}
+        <label class="field"><span>ชื่อสินค้า <em class="req">*</em></span><input class="input" id="pk-name" value="${esc(P.name)}" autocomplete="off"><small class="pk-dup" id="pk-dup" role="status"></small></label>
+        <div class="field"><label for="pk-barcode">บาร์โค้ด</label><div class="bc-field"><input class="input mono" id="pk-barcode" value="${esc(P.barcode)}" placeholder="เว้นว่าง = ระบบสร้างให้" autocomplete="off"><button type="button" class="btn btn-ghost" id="pk-scan" title="สแกนบาร์โค้ดของสินค้า" aria-label="สแกนบาร์โค้ดของสินค้า"><i class="bi bi-upc-scan"></i></button></div></div></div>` : ''}
       <div class="form-grid g2">
         <label class="field"><span>Lot No. <em class="req">*</em> ${loadingLots ? '<small class="muted">กำลังโหลด Lot เดิม...</small>' : (P.lots && P.lots.length ? `<small class="muted">มี ${P.lots.length} Lot เดิม</small>` : '')}</span>
           <input class="input mono" id="pk-lot" list="pk-lots" value="${esc(P.lot)}" placeholder="พิมพ์หรือเลือก Lot" autocomplete="off"><datalist id="pk-lots">${lotOptions}</datalist></label>
         <label class="field"><span>วันหมดอายุ <em class="req">*</em></span><input class="input" type="date" id="pk-exp" value="${esc(P.exp)}"></label>
-        <label class="field"><span>คลังที่จัดเก็บ <em class="req">*</em></span><select class="select" id="pk-wh"><option value="">— เลือกคลัง —</option>${S.warehouses.map(w => `<option ${w === P.warehouse ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select></label>
-        <label class="field"><span>หมวดหมู่ <em class="req">*</em></span><select class="select" id="pk-cat"><option value="">— เลือกหมวด —</option>${S.categories.map(c => `<option ${c === P.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
       </div>
+      <div id="pk-place"></div>
       <div class="qty-row"><label class="field"><span>จำนวนที่รับเข้า${P.unit ? ` (${esc(P.unit)})` : ''}</span>${stepperHtml('pk-qty', P.qty)}</label>
         <label class="field"><span>ราคาทุน/หน่วย (บาท)</span><input class="input" id="pk-cost" type="number" inputmode="decimal" min="0" step="any" value="${esc(P.cost === undefined ? '' : P.cost)}" placeholder="ไม่บังคับ" style="max-width:140px"></label>
         <button class="btn btn-primary btn-lg" id="pk-add"><i class="bi bi-plus-lg"></i> เพิ่มลงรายการ</button></div>`;
@@ -1272,7 +1312,14 @@ function renderPicker(loadingLots = false) {
   bindStepper(box, inp => { P.qty = inp.value; });
   $$('input[name="pk-lot"]', box).forEach(r => r.onchange = () => { P.sel = +r.value; renderPicker(); $('#pk-qty').focus(); });
   const bindVal = (id, key, ev = 'input') => { const el = $('#' + id); if (el) el.addEventListener(ev, () => { P[key] = el.value; }); };
-  bindVal('pk-barcode', 'barcode'); bindVal('pk-name', 'name'); bindVal('pk-cost', 'cost'); bindVal('pk-wh', 'warehouse', 'change'); bindVal('pk-cat', 'category', 'change'); bindVal('pk-exp', 'exp', 'change');
+  bindVal('pk-barcode', 'barcode'); bindVal('pk-name', 'name'); bindVal('pk-cost', 'cost'); bindVal('pk-exp', 'exp', 'change');
+  if (MV.mode === 'IN') drawPlace();
+  if (P.isNew) {
+    $('#pk-scan').onclick = () => openScanner(true);
+    let tm; $('#pk-name').addEventListener('input', () => { clearTimeout(tm); P.found = null; tm = setTimeout(() => { if (MV.picked === P) suggestPlace(P); }, 500); });
+    $('#pk-barcode').addEventListener('change', drawPlace);
+    suggestPlace(P);
+  }
   const lotEl = $('#pk-lot');
   if (lotEl) lotEl.addEventListener('input', () => {
     P.lot = lotEl.value;
@@ -1280,16 +1327,27 @@ function renderPicker(loadingLots = false) {
     if (ex && ex.exp) { P.exp = ex.exp; $('#pk-exp').value = ex.exp; }
   });
   $('#pk-add') && ($('#pk-add').onclick = addPicked);
-  $$('input', box).forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter' && i.id !== 'pk-lot') { e.preventDefault(); addPicked(); } }));
+  $$('input', box).forEach(i => i.addEventListener('keydown', e => { if (e.key !== 'Enter' || i.id === 'pk-lot') return;
+    e.preventDefault();
+    // เครื่องสแกนส่ง Enter ต่อท้ายรหัส → ไปช่องถัดไปแทนการเพิ่มทันที
+    if (i.id === 'pk-barcode' || i.id === 'pk-name') { const n = !$('#pk-name').value.trim() ? $('#pk-name') : $('#pk-lot'); return n.focus(); }
+    addPicked();
+  }));
   if (lotEl && !P.lot) setTimeout(() => {
-    const t = P.isNew ? ($('#pk-barcode') && $('#pk-barcode').value ? $('#pk-name') : $('#pk-barcode')) : $('#pk-lot');
+    const t = P.isNew && !P.name.trim() ? $('#pk-name') : $('#pk-lot');
     if (t) t.focus();
   }, 30);
   else if (MV.mode === 'OUT') setTimeout(() => { const q = $('#pk-qty'); if (q) { q.focus(); q.select(); } }, 30);
 }
 
-function addPicked() {
-  const P = MV.picked; if (!P) return;
+async function addPicked() {
+  const P = MV.picked; if (!P || P.adding) return;
+  if (P.isNew && P.name.trim()) {   // รอคำตอบคลัง/หมวดหมู่ของชื่อล่าสุดก่อน (ไม่เกิน 3 วินาที)
+    P.adding = true;
+    await Promise.race([suggestPlace(P), new Promise(r => setTimeout(r, 3000))]);
+    P.adding = false;
+    if (MV.picked !== P || !$('#pk-name')) return;
+  }
   const err = m => { const el = $('#pk-error'); el.textContent = m; el.scrollIntoView({ block: 'center', behavior: 'smooth' }); return false; };
   const qty = num($('#pk-qty') ? $('#pk-qty').value : P.qty);
   if (!(qty > 0)) return err('กรุณาใส่จำนวนมากกว่า 0');
@@ -1301,21 +1359,22 @@ function addPicked() {
     if (qty > avail + 1e-9) return err(`จำนวนเกินยอดคงเหลือของ Lot นี้ (เหลือ ${fmt(avail)})`);
     line = { barcode: l.barcode, productName: l.name, lotNo: l.lot, expDate: l.exp, warehouse: l.warehouse, category: l.category, qty };
   } else {
-    const barcode = (P.isNew ? $('#pk-barcode').value : P.barcode).trim();
-    const name = (P.isNew ? $('#pk-name').value : P.name).trim();
-    const lot = $('#pk-lot').value.trim(), exp = $('#pk-exp').value, wh = $('#pk-wh').value, cat = $('#pk-cat').value;
-    if (!barcode || !name) return err('กรุณากรอกบาร์โค้ดและชื่อสินค้า');
-    if (P.isNew) { const dup = S.products.find(p => p.barcode === barcode); if (dup) return err(`บาร์โค้ดนี้เป็นของ "${dup.name}" อยู่แล้ว — ค้นหาสินค้านั้นแทน`); }
+    let barcode = (P.isNew ? $('#pk-barcode').value : P.barcode).trim(), isNew = P.isNew;
+    let name = (P.isNew ? $('#pk-name').value : P.name).trim();
+    const lot = $('#pk-lot').value.trim(), exp = $('#pk-exp').value, wh = P.warehouse || '', cat = P.category || '';
+    if (!name) return err('กรุณากรอกชื่อสินค้า');
+    if (isNew && !barcode) {   // ไม่มีบาร์โค้ด: ชื่อซ้ำของเดิมให้ใช้สินค้าเดิม ไม่งั้นเซิร์ฟเวอร์ออกรหัสให้ตอนบันทึก
+      const same = S.products.find(p => p.name.trim().toLowerCase() === name.toLowerCase());
+      if (same) { barcode = same.barcode; name = same.name; isNew = false; }
+    }
+    if (isNew && barcode) { const dup = S.products.find(p => p.barcode === barcode); if (dup) return err(`บาร์โค้ดนี้เป็นของ "${dup.name}" อยู่แล้ว — ค้นหาสินค้านั้นแทน`); }
     if (!lot) return err('กรุณาระบุ Lot No.');
     if (!exp) return err('กรุณาระบุวันหมดอายุ');
-    if (!wh) return err('กรุณาเลือกคลังที่จัดเก็บ');
-    if (!cat) return err('กรุณาเลือกหมวดหมู่');
     const ex = (P.lots || []).find(l => l.lot === lot);
     if (ex && ex.exp && ex.exp !== exp && !confirm(`Lot ${lot} เดิมมีวันหมดอายุ ${ex.exp}\nแต่คุณกรอก ${exp}\n\nยืนยันใช้วันที่ใหม่?`)) return false;
     const costRaw = $('#pk-cost') ? $('#pk-cost').value.trim() : '';
     if (costRaw !== '' && !(num(costRaw) >= 0)) return err('ราคาทุนต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป');
-    line = { barcode, productName: name, lotNo: lot, expDate: exp, warehouse: wh, category: cat, qty, isNew: P.isNew, unitCost: costRaw === '' ? '' : num(costRaw) };
-    MV.warehouse.IN = MV.warehouse.IN || wh;
+    line = { barcode, productName: name, lotNo: lot, expDate: exp, warehouse: wh, category: cat, qty, isNew, unitCost: costRaw === '' ? '' : num(costRaw) };
   }
   const idx = cart().findIndex(l => lineKey(l) === lineKey(line));
   if (idx >= 0) cart()[idx].qty = Math.round((num(cart()[idx].qty) + qty) * 100) / 100;
@@ -1348,7 +1407,7 @@ function renderCart() {
     return `<div class="cart-item ${MV.flash === lineKey(l) ? 'flash' : ''}" data-i="${i}">
       <span class="ci-no">${i + 1}</span>
       <div class="ci-main"><strong>${esc(l.productName)}${l.isNew ? ' <span class="pill">ใหม่</span>' : ''}</strong>
-        <div class="ci-meta"><span>Lot <b class="mono">${esc(l.lotNo)}</b></span><span>Exp <b>${fmtDate(l.expDate)}</b></span><span class="tag-wh">${esc(l.warehouse)}</span>${MV.mode === 'IN' && l.unitCost !== '' && l.unitCost !== undefined ? `<span>ทุน <b>฿${fmt(l.unitCost)}</b></span>` : ''}${st && st !== 'Normal' ? badge(st) : ''}</div></div>
+        <div class="ci-meta"><span>Lot <b class="mono">${esc(l.lotNo)}</b></span><span>Exp <b>${fmtDate(l.expDate)}</b></span><span class="tag-wh">${esc(l.warehouse || 'คลังอัตโนมัติ')}</span>${l.barcode ? '' : '<span><i class="bi bi-upc"></i> ระบบสร้างบาร์โค้ดให้</span>'}${MV.mode === 'IN' && l.unitCost !== '' && l.unitCost !== undefined ? `<span>ทุน <b>฿${fmt(l.unitCost)}</b></span>` : ''}${st && st !== 'Normal' ? badge(st) : ''}</div></div>
       <div class="ci-qty">${stepperHtml('ci-q-' + i, l.qty, 'sm')}<div class="ci-after ${after < 0 ? 'warn' : ''}">คงเหลือหลังบันทึก <b>${fmt(after)}</b></div></div>
       <button class="btn btn-ghost btn-sm btn-icon" data-del="${i}" title="ลบรายการนี้"><i class="bi bi-trash3"></i></button></div>`;
   }).join('')}</div>
@@ -1404,7 +1463,7 @@ $('#mv-save').addEventListener('click', async () => {
     html: `${mySections().length > 1 ? `<p class="swal-left" style="margin-bottom:6px"><i class="bi bi-layers"></i> ส่วนงาน <b>${esc(secName(curSection()))}</b></p>` : ''}<p class="swal-left" style="margin-bottom:10px">วันที่ <b>${fmtDate(date)}</b> · <b>${list.length}</b> รายการ · รวม <b>${fmt(total)}</b> ชิ้น${isIn && value ? ` · มูลค่า <b>฿${fmt(value)}</b>` : ''}${MV.note[MV.mode] ? `<br>หมายเหตุ: ${esc(MV.note[MV.mode])}` : ''}</p>
       ${extra}
       <div class="swal-summary"><table class="tbl"><thead><tr><th>สินค้า</th><th>Lot</th><th>วันหมดอายุ</th><th>คลัง</th><th class="num">จำนวน</th>${isIn ? '<th class="num">ทุน/หน่วย</th>' : ''}</tr></thead><tbody>
-      ${list.map(l => `<tr><td>${esc(l.productName)}</td><td class="mono">${esc(l.lotNo)}</td><td class="nowrap">${fmtDate(l.expDate)}</td><td>${esc(l.warehouse)}</td><td class="num"><b>${fmt(l.qty)}</b></td>${isIn ? `<td class="num">${hasCost(l) ? fmt(l.unitCost) : '<span class="muted">-</span>'}</td>` : ''}</tr>`).join('')}</tbody></table></div>`,
+      ${list.map(l => `<tr><td>${esc(l.productName)}</td><td class="mono">${esc(l.lotNo)}</td><td class="nowrap">${fmtDate(l.expDate)}</td><td>${esc(l.warehouse || 'อัตโนมัติ')}</td><td class="num"><b>${fmt(l.qty)}</b></td>${isIn ? `<td class="num">${hasCost(l) ? fmt(l.unitCost) : '<span class="muted">-</span>'}</td>` : ''}</tr>`).join('')}</tbody></table></div>`,
     width: 680, showCancelButton: true, confirmButtonText: `<i class="bi bi-check2"></i> ยืนยันบันทึก`, cancelButtonText: 'กลับไปแก้ไข',
     confirmButtonColor: getComputedStyle(document.documentElement).getPropertyValue(MV.mode === 'IN' ? '--blue' : '--out'),
     preConfirm: () => ({ supplier: $('#mv-sup') ? $('#mv-sup').value.trim() : '', reason: $('#mv-reason') ? $('#mv-reason').value : '' }),
@@ -1426,7 +1485,8 @@ $('#mv-save').addEventListener('click', async () => {
     await loadAll(true);
     const done = await Swal.fire({
       icon: 'success', title: 'บันทึกเรียบร้อย',
-      html: `เลขที่เอกสาร <b class="mono">${esc(res.docNo)}</b><br><span class="muted">${res.count} รายการ</span>`,
+      html: `เลขที่เอกสาร <b class="mono">${esc(res.docNo)}</b><br><span class="muted">${res.count} รายการ</span>${newCodesHtml(res.newCodes)}`,
+      didOpen: el => { const b = $('#nc-print', el); if (b) b.onclick = () => printLabels(res.newCodes).catch(fail); },
       showDenyButton: true, confirmButtonText: 'ทำรายการต่อ', denyButtonText: '<i class="bi bi-printer"></i> พิมพ์เอกสาร',
       customClass: { denyButton: 'swal-deny-dark' },
     });
@@ -1434,6 +1494,19 @@ $('#mv-save').addEventListener('click', async () => {
     $('#mv-search').focus();
   } catch (e) { fail(e); }
 });
+
+// สินค้าที่ระบบออกบาร์โค้ดให้ตอนรับเข้า: แสดงรหัส + พิมพ์ฉลากไปติดสินค้า
+const newCodesHtml = list => !list || !list.length ? '' : `<div class="new-codes"><strong>สร้างบาร์โค้ดใหม่ ${list.length} รายการ</strong>
+  ${list.map(c => `<div><span>${esc(c.name)}</span><b class="mono">${esc(c.barcode)}</b></div>`).join('')}
+  <button type="button" class="btn btn-ghost btn-sm" id="nc-print"><i class="bi bi-printer"></i> พิมพ์ฉลากบาร์โค้ด</button></div>`;
+async function printLabels(list) {
+  const cells = list.map(c => {
+    const cv = document.createElement('canvas');
+    JsBarcode(cv, c.barcode, { format: 'CODE128', displayValue: true, fontSize: 22, height: 70, width: 2, margin: 8 });
+    return `<div style="display:inline-block;width:48%;margin:0 1% 10px 0;border:1px dashed #bbb;border-radius:6px;padding:8px;text-align:center;box-sizing:border-box;page-break-inside:avoid;break-inside:avoid;vertical-align:top;background:#fff;color:#000"><div style="font-size:12px;font-weight:600;margin-bottom:4px">${esc(c.name)}</div><img src="${cv.toDataURL()}" style="max-width:100%;height:62px"></div>`;
+  }).join('');
+  await renderPdf(`<div>${cells}</div>`, `ฉลากบาร์โค้ด_${isoDate()}`, 'portrait');
+}
 
 // --- Excel import / template
 $('#mv-template-btn').addEventListener('click', () => {
@@ -1467,10 +1540,14 @@ $('#mv-import-file').addEventListener('change', e => {
         const C = {};
         for (const k in KEYS) { const i = head.findIndex(h => KEYS[k].includes(h)); C[k] = i >= 0 ? i : OLD[k]; }
         all.slice(1).forEach(r => {
-          if (!r || !r[C.barcode] || !r[C.name]) return;
+          if (!r) return;
+          // เว้นบาร์โค้ด/คลัง/หมวดหมู่ได้ ระบบเติมให้ (แถวที่ไม่มีบาร์โค้ดต้องมีชื่อและจำนวน กันแถวหัวข้อ/ยอดรวมหลุดเข้ามา)
+          const code = String(r[C.barcode] || '').trim(), known = S.products.find(p => code ? p.barcode === code : r[C.name] && p.name.trim().toLowerCase() === String(r[C.name]).trim().toLowerCase());
+          const pname = String(r[C.name] || (known && known.name) || '').trim();
+          if (!pname || (!code && !(num(r[C.qty]) > 0))) return;
           rows.push({ date: toDate(r[C.date]) || isoDate(), type: String(r[C.type] || 'IN').trim().toUpperCase() === 'OUT' ? 'OUT' : 'IN',
-            barcode: String(r[C.barcode]).trim(), productName: String(r[C.name]).trim(), lotNo: String(r[C.lot] || 'DEFAULT').trim(), qty: num(r[C.qty]) || 1,
-            user: r[C.user] ? String(r[C.user]) : '', warehouse: String(r[C.warehouse] || MV.warehouse[MV.mode] || S.warehouses[0] || '').trim(),
+            barcode: code || (known ? known.barcode : ''), productName: pname, isNew: !known, lotNo: String(r[C.lot] || 'DEFAULT').trim(), qty: num(r[C.qty]) || 1,
+            user: r[C.user] ? String(r[C.user]) : '', warehouse: String(r[C.warehouse] || '').trim(),
             category: String(r[C.category] || '').trim(), expDate: toDate(r[C.exp]) });
         });
       });
@@ -1488,7 +1565,8 @@ $('#mv-import-file').addEventListener('change', e => {
     });
     if (r.isConfirmed) {
       rows.forEach(x => {
-        const line = { barcode: x.barcode, productName: x.productName, lotNo: x.lotNo, expDate: x.expDate, warehouse: x.warehouse, category: x.category, qty: x.qty };
+        const line = { barcode: x.barcode, productName: x.productName, lotNo: x.lotNo, expDate: x.expDate, warehouse: x.warehouse, category: x.category, qty: x.qty, ...(x.type === 'IN' && x.isNew ? { isNew: true } : {}) };
+        if (x.type === 'OUT' && !x.warehouse) { const lot = S.inventory.filter(l => l.barcode === x.barcode && l.lot === x.lotNo).sort((a, b) => b.qty - a.qty)[0]; if (lot) Object.assign(line, { warehouse: lot.warehouse, category: line.category || lot.category }); }
         const c = MV.carts[x.type], i = c.findIndex(l => lineKey(l) === lineKey(line));
         if (i >= 0) c[i].qty = num(c[i].qty) + x.qty; else c.push(line);
       });
