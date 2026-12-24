@@ -714,7 +714,7 @@ async function openStockCard(barcode) {
             <td class="small">${esc(m.user)}${m.note ? `<div class="muted">${esc(m.note)}</div>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>`);
     try { JsBarcode('#sc-barcode', c.barcode, { format: 'CODE128', height: 46, fontSize: 13, margin: 0, background: 'transparent', lineColor: getComputedStyle(document.body).color }); } catch (e) { $('#sc-barcode').remove(); }
-    $('#sc-dl').onclick = () => downloadBarcode(c.barcode);
+    $('#sc-dl').onclick = () => downloadBarcode(c.barcode, c.name);
     $('#sc-print').onclick = () => askStockCards(c.barcode);
     if ($('#sc-gone')) $('#sc-gone').onchange = e => $$('.sc-gone').forEach(tr => tr.classList.toggle('hidden', !e.target.checked));
     if ($('#sc-count')) $('#sc-count').onclick = () => openCount(c.lastCount.countNo);
@@ -723,12 +723,36 @@ async function openStockCard(barcode) {
   } catch (e) { closeDrawer(); fail(e); }
 }
 
-function downloadBarcode(bc) {
+// รูปบาร์โค้ด (PNG) พร้อมชื่อสินค้ากำกับด้านบน — ชื่อยาวตัดขึ้นบรรทัดใหม่ ไม่ย่อหรือตัดทิ้ง
+async function barcodeImage(bc, name) {
+  const bars = document.createElement('canvas');
+  JsBarcode(bars, bc, { format: 'CODE128', displayValue: true, fontSize: 18, margin: 12 });
+  name = String(name || '').trim();
+  if (!name) return bars;
+  const font = `600 20px "IBM Plex Sans Thai", sans-serif`, W = Math.max(bars.width, 320), LH = 30;
+  try { await document.fonts.load(font, name); } catch (e) {}
+  const cv = document.createElement('canvas'); let cx = cv.getContext('2d'); cx.font = font;
+  // ภาษาไทยไม่มีเว้นวรรคระหว่างคำ → ใช้ตัวแบ่งคำของเบราว์เซอร์ (ไม่มีก็แบ่งตามช่องว่าง)
+  const words = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter('th', { granularity: 'word' }).segment(name)].map(x => x.segment) : name.split(/(\s+)/);
+  const chars = window.Intl && Intl.Segmenter ? w => [...new Intl.Segmenter('th').segment(w)].map(x => x.segment) : w => [...w];
+  const fits = t => cx.measureText(t.trim()).width <= W - 24, lines = []; let cur = '';
+  for (const w of words) for (const part of fits(w) ? [w] : chars(w)) {
+    if (cur.trim() && !fits(cur + part)) { lines.push(cur.trim()); cur = ''; }
+    cur += part;
+  }
+  if (cur.trim()) lines.push(cur.trim());
+  const top = 12 + lines.length * LH;
+  cv.width = W; cv.height = top + bars.height;
+  cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+  cx.fillStyle = '#000'; cx.font = font; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  lines.forEach((t, i) => cx.fillText(t, W / 2, 12 + LH * i + LH / 2));
+  cx.drawImage(bars, Math.round((W - bars.width) / 2), top);
+  return cv;
+}
+async function downloadBarcode(bc, name) {
   try {
-    const canvas = document.createElement('canvas');
-    JsBarcode(canvas, bc, { format: 'CODE128', displayValue: true, fontSize: 18, margin: 12 });
-    const a = document.createElement('a');
-    saveCanvas(canvas, `barcode_${bc}.png`);
+    const safe = String(name || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60);
+    saveCanvas(await barcodeImage(bc, name), `barcode_${safe ? safe + '_' : ''}${bc}.png`);
   } catch (e) { fail(new Error('สร้างบาร์โค้ดไม่ได้: ' + e.message)); }
 }
 
