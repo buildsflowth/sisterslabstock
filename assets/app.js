@@ -724,37 +724,126 @@ async function openStockCard(barcode) {
 }
 
 // รูปบาร์โค้ด (PNG) พร้อมชื่อสินค้ากำกับด้านบน — ชื่อยาวตัดขึ้นบรรทัดใหม่ ไม่ย่อหรือตัดทิ้ง
-async function barcodeImage(bc, name) {
+// k = ความละเอียด (เท่า) · maxH = ความสูงรวมสูงสุดก่อนคูณ k (ชื่อหลายบรรทัด → ลดความสูงแถบ ไม่ย่อความกว้าง เพราะแถบแคบสแกนไม่ติด)
+async function barcodeImage(bc, name, k = 1, maxH = 0) {
   const bars = document.createElement('canvas');
-  JsBarcode(bars, bc, { format: 'CODE128', displayValue: true, fontSize: 18, margin: 12 });
+  const bar = height => JsBarcode(bars, bc, { format: 'CODE128', displayValue: true, width: 2 * k, height: height * k, fontSize: 18 * k, textMargin: 2 * k, margin: 12 * k });
+  bar(100);
   name = String(name || '').trim();
   if (!name) return bars;
-  const font = `600 20px "IBM Plex Sans Thai", sans-serif`, W = Math.max(bars.width, 320), LH = 30;
+  const font = `600 ${20 * k}px "IBM Plex Sans Thai", sans-serif`, W = Math.max(bars.width, 320 * k), LH = 30 * k, pad = 12 * k;
   try { await document.fonts.load(font, name); } catch (e) {}
   const cv = document.createElement('canvas'); let cx = cv.getContext('2d'); cx.font = font;
   // ภาษาไทยไม่มีเว้นวรรคระหว่างคำ → ใช้ตัวแบ่งคำของเบราว์เซอร์ (ไม่มีก็แบ่งตามช่องว่าง)
   const words = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter('th', { granularity: 'word' }).segment(name)].map(x => x.segment) : name.split(/(\s+)/);
   const chars = window.Intl && Intl.Segmenter ? w => [...new Intl.Segmenter('th').segment(w)].map(x => x.segment) : w => [...w];
-  const fits = t => cx.measureText(t.trim()).width <= W - 24, lines = []; let cur = '';
+  const fits = t => cx.measureText(t.trim()).width <= W - 2 * pad, lines = []; let cur = '';
   for (const w of words) for (const part of fits(w) ? [w] : chars(w)) {
     if (cur.trim() && !fits(cur + part)) { lines.push(cur.trim()); cur = ''; }
     cur += part;
   }
   if (cur.trim()) lines.push(cur.trim());
-  const top = 12 + lines.length * LH;
+  if (maxH && lines.length > 3) { lines.length = 3; while (lines[2] && !fits(lines[2] + '…')) lines[2] = chars(lines[2]).slice(0, -1).join(''); lines[2] += '…'; }   // ฉลาก: ชื่อไม่เกิน 3 บรรทัด
+  const top = pad + lines.length * LH, over = maxH ? (top + bars.height) / k - maxH : 0;
+  if (over > 0) bar(Math.max(40, 100 - over));
   cv.width = W; cv.height = top + bars.height;
   cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
   cx.fillStyle = '#000'; cx.font = font; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-  lines.forEach((t, i) => cx.fillText(t, W / 2, 12 + LH * i + LH / 2));
+  lines.forEach((t, i) => cx.fillText(t, W / 2, pad + LH * i + LH / 2));
   cx.drawImage(bars, Math.round((W - bars.width) / 2), top);
   return cv;
 }
+const barcodeFile = (bc, name) => { const safe = String(name || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60); return `barcode_${safe ? safe + '_' : ''}${String(bc).replace(/[\\/:*?"<>|\s]+/g, '_')}.png`; };
 async function downloadBarcode(bc, name) {
-  try {
-    const safe = String(name || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60);
-    saveCanvas(await barcodeImage(bc, name), `barcode_${safe ? safe + '_' : ''}${bc}.png`);
-  } catch (e) { fail(new Error('สร้างบาร์โค้ดไม่ได้: ' + e.message)); }
+  try { saveCanvas(await barcodeImage(bc, name), barcodeFile(bc, name)); } catch (e) { fail(new Error('สร้างบาร์โค้ดไม่ได้: ' + e.message)); }
 }
+// รวมไฟล์เป็น .zip แบบไม่บีบอัด (PNG บีบมาแล้ว) — ชื่อไฟล์ภาษาไทยใช้ธง UTF-8
+function makeZip(files) {
+  const table = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+  const crc = b => { let c = ~0; for (let i = 0; i < b.length; i++) c = table[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0; };
+  const d = new Date(), time = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, day = (d.getFullYear() - 1980) << 9 | (d.getMonth() + 1) << 5 | d.getDate();
+  const rec = list => { const v = new DataView(new ArrayBuffer(list.reduce((s, x) => s + x[0], 0))); let p = 0; for (const [n, x] of list) { n === 4 ? v.setUint32(p, x, true) : v.setUint16(p, x, true); p += n; } return new Uint8Array(v.buffer); };
+  const body = [], dir = []; let pos = 0, dirSize = 0;
+  for (const f of files) {
+    const name = new TextEncoder().encode(f.name), n = f.data.length, common = [[2, 20], [2, 0x0800], [2, 0], [2, time], [2, day], [4, crc(f.data)], [4, n], [4, n], [2, name.length], [2, 0]];
+    body.push(rec([[4, 0x04034b50], ...common]), name, f.data);
+    dir.push(rec([[4, 0x02014b50], [2, 20], ...common, [2, 0], [2, 0], [2, 0], [4, 0], [4, pos]]), name);
+    pos += 30 + name.length + n; dirSize += 46 + name.length;
+  }
+  return new Blob([...body, ...dir, rec([[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, dirSize], [4, pos], [2, 0]])], { type: 'application/zip' });
+}
+// kind: 'pdf' = ฉลากเรียงบน A4 (3 × 7 ดวง/หน้า) · 'zip' = รูป PNG แยกไฟล์ต่อสินค้า
+async function saveBarcodes(list, kind, copies = 1) {
+  loading('กำลังสร้างบาร์โค้ด...');
+  const step = n => { const t = Swal.getTitle(); if (t) t.textContent = `กำลังสร้างบาร์โค้ด ${n}/${list.length}`; return new Promise(r => setTimeout(r)); };
+  const bad = [], files = []; let pdf = null, at = 0;
+  try {
+    if (kind === 'pdf') {   // ขอเอกสาร jsPDF จาก html2pdf (ไม่ได้เปิดให้เรียกตรง ๆ) แล้ววางรูปเอง จึงทำได้หลายร้อยรายการโดยไม่กินหน่วยความจำ
+      const el = document.createElement('div'); el.style.height = '10px';
+      pdf = await html2pdf().set({ jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(el).toPdf().get('pdf');
+    }
+    for (let i = 0; i < list.length; i++) {
+      if (i % 10 === 0) await step(i + 1);
+      const p = list[i]; let cv;
+      try { cv = pdf ? await barcodeImage(p.barcode, p.name, 2, 200) : await barcodeImage(p.barcode, p.name); } catch (e) { bad.push(p); continue; }   // รหัสที่มีอักษรไทย ฯลฯ ทำเป็นแถบไม่ได้
+      if (pdf) {
+        const k = Math.min(60 / cv.width, 38 / cv.height), w = cv.width * k, h = cv.height * k, img = cv.toDataURL('image/jpeg', 0.85);
+        for (let c = 0; c < copies; c++, at++) {
+          const n = at % 21, x = 9 + (n % 3) * 64, y = 8 + Math.floor(n / 3) * 40;
+          if (n === 0) pdf.addPage();
+          pdf.setDrawColor(205); pdf.setLineWidth(0.1); pdf.rect(x, y, 64, 40);
+          pdf.addImage(img, 'JPEG', x + (64 - w) / 2, y + (40 - h) / 2, w, h, 'bc' + i, 'FAST');
+        }
+      } else files.push({ name: barcodeFile(p.barcode, p.name), data: new Uint8Array(await (await new Promise(r => cv.toBlob(r, 'image/png'))).arrayBuffer()) });
+      cv.width = cv.height = 0;
+    }
+    if (bad.length === list.length) throw new Error('รหัสของสินค้าที่เลือกทำเป็นบาร์โค้ดไม่ได้');
+    if (pdf) pdf.deletePage(1);
+    Swal.close();
+    await saveFile(pdf ? pdf.output('blob') : makeZip(files), `บาร์โค้ดสินค้า_${isoDate()}.${kind}`);
+    if (bad.length) await Swal.fire({ icon: 'warning', title: `ข้ามไป ${bad.length} รายการ`, html: `รหัสมีตัวอักษรที่ทำเป็นบาร์โค้ดไม่ได้<br><small>${bad.slice(0, 10).map(p => `${esc(p.name)} (${esc(p.barcode)})`).join('<br>')}${bad.length > 10 ? '<br>…' : ''}</small>` });
+  } catch (e) { fail(e); }
+}
+// หน้าต่างเลือกสินค้าที่จะดาวน์โหลดบาร์โค้ด (ทั้งหมด หรือบางรายการ)
+async function askBarcodes() {
+  const have = new Set(S.inventory.filter(i => i.qty > 0).map(i => i.barcode)), picked = new Set();
+  const prods = S.products.filter(p => p.barcode).sort((a, b) => a.name.localeCompare(b.name, 'th'));
+  if (!prods.length) return toast('ยังไม่มีสินค้าในระบบ', 'warning');
+  let shown = [];
+  const chosen = () => { if (picked.size) return true; Swal.showValidationMessage('กรุณาเลือกสินค้าอย่างน้อย 1 รายการ'); return false; };
+  const done = () => { if (!chosen()) return false; return { list: prods.filter(p => picked.has(p.barcode)), copies: Math.min(50, Math.max(1, Math.round(num($('#bc-copies').value)) || 1)) }; };
+  const r = await Swal.fire({
+    title: 'ดาวน์โหลดบาร์โค้ดสินค้า', width: 560, focusConfirm: false,
+    html: `<div class="swal-left bc-pick">
+      <input class="input" id="bc-q" placeholder="ค้นหาชื่อสินค้า หรือบาร์โค้ด" aria-label="ค้นหาสินค้า" autocomplete="off">
+      <div class="bc-bar"><label class="check"><input type="checkbox" id="bc-all"> <span id="bc-all-t"></span></label><label class="check"><input type="checkbox" id="bc-have"> เฉพาะที่มีของ</label></div>
+      <div class="bc-list" id="bc-list"></div>
+      <div class="bc-bar"><b id="bc-n" role="status"></b><label class="bc-copies">พิมพ์สินค้าละ <input class="input input-sm" id="bc-copies" type="number" inputmode="numeric" min="1" max="50" value="1"> ดวง (PDF)</label></div></div>`,
+    showCancelButton: true, showDenyButton: true, cancelButtonText: 'ยกเลิก', confirmButtonText: '<i class="bi bi-file-earmark-pdf"></i> PDF สำหรับพิมพ์', denyButtonText: '<i class="bi bi-file-earmark-zip"></i> รูปแยกไฟล์ (ZIP)',
+    customClass: { denyButton: 'swal-deny-dark' }, preConfirm: done, preDeny: done,
+    didOpen: () => {
+      const count = () => {
+        const n = shown.filter(p => picked.has(p.barcode)).length, all = $('#bc-all');
+        all.checked = !!shown.length && n === shown.length; all.indeterminate = n > 0 && n < shown.length; all.disabled = !shown.length;
+        $('#bc-n').textContent = `เลือกแล้ว ${picked.size} รายการ`; if (picked.size) Swal.resetValidationMessage();
+      };
+      const draw = () => {
+        const q = $('#bc-q').value.trim().toLowerCase(), only = $('#bc-have').checked;
+        shown = prods.filter(p => (!only || have.has(p.barcode)) && (!q || p.name.toLowerCase().includes(q) || String(p.barcode).toLowerCase().includes(q)));
+        $('#bc-all-t').textContent = `เลือกทั้งหมด${q || only ? 'ที่แสดง' : ''} (${shown.length})`;
+        $('#bc-list').innerHTML = shown.map((p, i) => `<label class="check"><input type="checkbox" data-i="${i}" ${picked.has(p.barcode) ? 'checked' : ''}><span><b>${esc(p.name)}</b><small class="mono">${esc(p.barcode)}</small></span></label>`).join('') || '<div class="dd-empty">ไม่พบสินค้า</div>';
+        count();
+      };
+      $('#bc-q').addEventListener('input', draw); $('#bc-have').addEventListener('change', draw);
+      $('#bc-q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } });
+      $('#bc-all').addEventListener('change', e => { shown.forEach(p => e.target.checked ? picked.add(p.barcode) : picked.delete(p.barcode)); draw(); });
+      $('#bc-list').addEventListener('change', e => { const p = shown[+e.target.dataset.i]; if (!p) return; e.target.checked ? picked.add(p.barcode) : picked.delete(p.barcode); count(); });
+      draw();
+    },
+  });
+  if (r.isConfirmed || r.isDenied) await saveBarcodes(r.value.list, r.isConfirmed ? 'pdf' : 'zip', r.value.copies);
+}
+if ($('#inv-barcodes')) $('#inv-barcodes').addEventListener('click', askBarcodes);
 
 async function openDocument(docNo) {
   if (/^CNT-/.test(docNo)) return openCount(docNo);          // เอกสารปรับยอดจากการตรวจนับ
@@ -1523,14 +1612,7 @@ $('#mv-save').addEventListener('click', async () => {
 const newCodesHtml = list => !list || !list.length ? '' : `<div class="new-codes"><strong>สร้างบาร์โค้ดใหม่ ${list.length} รายการ</strong>
   ${list.map(c => `<div><span>${esc(c.name)}</span><b class="mono">${esc(c.barcode)}</b></div>`).join('')}
   <button type="button" class="btn btn-ghost btn-sm" id="nc-print"><i class="bi bi-printer"></i> พิมพ์ฉลากบาร์โค้ด</button></div>`;
-async function printLabels(list) {
-  const cells = list.map(c => {
-    const cv = document.createElement('canvas');
-    JsBarcode(cv, c.barcode, { format: 'CODE128', displayValue: true, fontSize: 22, height: 70, width: 2, margin: 8 });
-    return `<div style="display:inline-block;width:48%;margin:0 1% 10px 0;border:1px dashed #bbb;border-radius:6px;padding:8px;text-align:center;box-sizing:border-box;page-break-inside:avoid;break-inside:avoid;vertical-align:top;background:#fff;color:#000"><div style="font-size:12px;font-weight:600;margin-bottom:4px">${esc(c.name)}</div><img src="${cv.toDataURL()}" style="max-width:100%;height:62px"></div>`;
-  }).join('');
-  await renderPdf(`<div>${cells}</div>`, `ฉลากบาร์โค้ด_${isoDate()}`, 'portrait');
-}
+const printLabels = list => saveBarcodes(list, 'pdf', 1);
 
 // --- Excel import / template
 $('#mv-template-btn').addEventListener('click', () => {

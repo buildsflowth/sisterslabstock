@@ -723,3 +723,15 @@ body.swal2-iosfix { position: static !important; top: auto !important; }
 .new-codes { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; text-align: left; font-size: .92rem; display: grid; gap: 6px; }
 .new-codes div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .new-codes .btn { justify-self: start; }
+
+/* ---------- เลือกสินค้าเพื่อดาวน์โหลดบาร์โค้ด ---------- */
+.bc-pick { display: grid; gap: 10px; }
+.bc-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; flex-wrap: wrap; font-size: .92rem; }
+.bc-list { max-height: 38vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; -webkit-overflow-scrolling: touch; }
+.bc-list .check { padding: 9px 12px; border-bottom: 1px solid var(--line); }
+.bc-list .check:last-child { border-bottom: 0; }
+.bc-list .check input { flex: none; }
+.bc-list .check span { min-width: 0; overflow-wrap: anywhere; }
+.bc-list small { display: block; color: var(--muted); }
+.bc-copies { display: flex; align-items: center; gap: 6px; }
+.bc-copies .input { width: 64px; text-align: center; }
