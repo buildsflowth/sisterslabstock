@@ -723,35 +723,66 @@ async function openStockCard(barcode) {
   } catch (e) { closeDrawer(); fail(e); }
 }
 
-// รูปบาร์โค้ด (PNG) พร้อมชื่อสินค้ากำกับด้านบน — ชื่อยาวตัดขึ้นบรรทัดใหม่ ไม่ย่อหรือตัดทิ้ง
-// k = ความละเอียด (เท่า) · maxH = ความสูงรวมสูงสุดก่อนคูณ k (ชื่อหลายบรรทัด → ลดความสูงแถบ ไม่ย่อความกว้าง เพราะแถบแคบสแกนไม่ติด)
-async function barcodeImage(bc, name, k = 1, maxH = 0) {
-  const bars = document.createElement('canvas');
-  const bar = height => JsBarcode(bars, bc, { format: 'CODE128', displayValue: true, width: 2 * k, height: height * k, fontSize: 18 * k, textMargin: 2 * k, margin: 12 * k });
-  bar(100);
-  name = String(name || '').trim();
-  if (!name) return bars;
-  const font = `600 ${20 * k}px "IBM Plex Sans Thai", sans-serif`, W = Math.max(bars.width, 320 * k), LH = 30 * k, pad = 12 * k;
-  try { await document.fonts.load(font, name); } catch (e) {}
-  const cv = document.createElement('canvas'); let cx = cv.getContext('2d'); cx.font = font;
-  // ภาษาไทยไม่มีเว้นวรรคระหว่างคำ → ใช้ตัวแบ่งคำของเบราว์เซอร์ (ไม่มีก็แบ่งตามช่องว่าง)
-  const words = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter('th', { granularity: 'word' }).segment(name)].map(x => x.segment) : name.split(/(\s+)/);
-  const chars = window.Intl && Intl.Segmenter ? w => [...new Intl.Segmenter('th').segment(w)].map(x => x.segment) : w => [...w];
-  const fits = t => cx.measureText(t.trim()).width <= W - 2 * pad, lines = []; let cur = '';
-  for (const w of words) for (const part of fits(w) ? [w] : chars(w)) {
+// ตัดชื่อสินค้าเป็นหลายบรรทัด — ภาษาไทยไม่มีเว้นวรรคระหว่างคำ จึงใช้ตัวแบ่งคำของเบราว์เซอร์ (ไม่มีก็แบ่งตามช่องว่าง)
+function wrapName(cx, name, width) {
+  const seg = window.Intl && Intl.Segmenter;
+  const words = seg ? [...new Intl.Segmenter('th', { granularity: 'word' }).segment(name)].map(x => x.segment) : name.split(/(\s+)/);
+  const fits = t => cx.measureText(t.trim()).width <= width, lines = []; let cur = '';
+  for (const w of words) for (const part of fits(w) ? [w] : nameChars(w)) {
     if (cur.trim() && !fits(cur + part)) { lines.push(cur.trim()); cur = ''; }
     cur += part;
   }
   if (cur.trim()) lines.push(cur.trim());
-  if (maxH && lines.length > 3) { lines.length = 3; while (lines[2] && !fits(lines[2] + '…')) lines[2] = chars(lines[2]).slice(0, -1).join(''); lines[2] += '…'; }   // ฉลาก: ชื่อไม่เกิน 3 บรรทัด
-  const top = pad + lines.length * LH, over = maxH ? (top + bars.height) / k - maxH : 0;
-  if (over > 0) bar(Math.max(40, 100 - over));
+  return lines;
+}
+const nameChars = w => window.Intl && Intl.Segmenter ? [...new Intl.Segmenter('th').segment(w)].map(x => x.segment) : [...w];
+const nameFont = px => `600 ${px}px "IBM Plex Sans Thai", sans-serif`;
+// รูปบาร์โค้ด (PNG) พร้อมชื่อสินค้ากำกับด้านบน — ชื่อยาวตัดขึ้นบรรทัดใหม่ ไม่ย่อหรือตัดทิ้ง
+async function barcodeImage(bc, name) {
+  const bars = document.createElement('canvas');
+  JsBarcode(bars, bc, { format: 'CODE128', displayValue: true, fontSize: 18, margin: 12 });
+  name = String(name || '').trim();
+  if (!name) return bars;
+  const font = nameFont(20), W = Math.max(bars.width, 320), LH = 30;
+  try { await document.fonts.load(font, name); } catch (e) {}
+  const cv = document.createElement('canvas'); let cx = cv.getContext('2d'); cx.font = font;
+  const lines = wrapName(cx, name, W - 24), top = 12 + lines.length * LH;
   cv.width = W; cv.height = top + bars.height;
   cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
   cx.fillStyle = '#000'; cx.font = font; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-  lines.forEach((t, i) => cx.fillText(t, W / 2, pad + LH * i + LH / 2));
+  lines.forEach((t, i) => cx.fillText(t, W / 2, 12 + LH * i + LH / 2));
   cx.drawImage(bars, Math.round((W - bars.width) / 2), top);
   return cv;
+}
+// สติกเกอร์ 50 × 30 มม. (1 หน้า = 1 ดวง): ชื่อสินค้าเป็นรูป (ฟอนต์ใน PDF ไม่มีภาษาไทย) ส่วนแถบบาร์โค้ดวาดเป็นเส้นเวกเตอร์ พิมพ์คมทุกความละเอียด
+const STICKER = { w: 50, h: 30 };
+async function drawStickers(pdf, p, copies) {
+  const enc = {}; JsBarcode(enc, p.barcode, { format: 'CODE128' });
+  const bits = enc.encodings.map(e => e.data).join(''), name = String(p.name || '').trim(), px = 24;   // 24 จุด/มม. ≈ 600 dpi
+  // ความกว้างแถบ: เผื่อขอบขาวข้างละ 10 หน่วย และปัดลงให้ลงตัวกับหัวพิมพ์ 203 dpi (0.125 มม./จุด)
+  let m = Math.min(0.5, (STICKER.w - 0.4) / (bits.length + 20)); if (m >= 0.25) m = Math.floor(m / 0.125 + 1e-6) * 0.125;
+  let img = '', nameH = 0;
+  if (name) {
+    try { await document.fonts.load(nameFont(20), name); } catch (e) {}
+    const cv = document.createElement('canvas'), W = (STICKER.w - 4) * px; let cx = cv.getContext('2d'), size = 3.3, max = 2;
+    cx.font = nameFont(size * px); let lines = wrapName(cx, name, W);
+    if (lines.length > 2) { size = 2.7; max = 3; cx.font = nameFont(size * px); lines = wrapName(cx, name, W); }
+    if (lines.length > max) { lines.length = max; let t = nameChars(lines[max - 1]); while (t.length && cx.measureText(t.join('') + '…').width > W) t.pop(); lines[max - 1] = t.join('') + '…'; }
+    const LH = size * 1.4; nameH = lines.length * LH;
+    cv.width = W; cv.height = Math.round(nameH * px); cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+    cx.fillStyle = '#000'; cx.font = nameFont(size * px); cx.textAlign = 'center'; cx.textBaseline = 'middle';
+    lines.forEach((t, i) => cx.fillText(t, W / 2, (i + 0.5) * LH * px));
+    img = cv.toDataURL('image/jpeg', 0.95); cv.width = cv.height = 0;
+  }
+  const x0 = (STICKER.w - bits.length * m) / 2, y0 = 1.5 + nameH + 0.8, y1 = STICKER.h - 5;
+  for (let c = 0; c < copies; c++) {
+    pdf.addPage([STICKER.w, STICKER.h], 'landscape');
+    if (img) pdf.addImage(img, 'JPEG', 2, 1.5, STICKER.w - 4, nameH, 'n_' + p.barcode, 'FAST');
+    pdf.setFillColor(0, 0, 0);
+    for (const b of bits.matchAll(/1+/g)) pdf.rect(x0 + b.index * m, y0, b[0].length * m, y1 - y0, 'F');
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(0);
+    pdf.text(String(p.barcode), STICKER.w / 2, STICKER.h - 1.8, { align: 'center', maxWidth: STICKER.w - 3 });
+  }
 }
 const barcodeFile = (bc, name) => { const safe = String(name || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60); return `barcode_${safe ? safe + '_' : ''}${String(bc).replace(/[\\/:*?"<>|\s]+/g, '_')}.png`; };
 async function downloadBarcode(bc, name) {
@@ -772,30 +803,21 @@ function makeZip(files) {
   }
   return new Blob([...body, ...dir, rec([[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, dirSize], [4, pos], [2, 0]])], { type: 'application/zip' });
 }
-// kind: 'pdf' = ฉลากเรียงบน A4 (3 × 7 ดวง/หน้า) · 'zip' = รูป PNG แยกไฟล์ต่อสินค้า
+// kind: 'pdf' = สติกเกอร์ 50 × 30 มม. หน้าละ 1 ดวง · 'zip' = รูป PNG แยกไฟล์ต่อสินค้า
 async function saveBarcodes(list, kind, copies = 1) {
   loading('กำลังสร้างบาร์โค้ด...');
   const step = n => { const t = Swal.getTitle(); if (t) t.textContent = `กำลังสร้างบาร์โค้ด ${n}/${list.length}`; return new Promise(r => setTimeout(r)); };
-  const bad = [], files = []; let pdf = null, at = 0;
+  const bad = [], files = []; let pdf = null;
   try {
     if (kind === 'pdf') {   // ขอเอกสาร jsPDF จาก html2pdf (ไม่ได้เปิดให้เรียกตรง ๆ) แล้ววางรูปเอง จึงทำได้หลายร้อยรายการโดยไม่กินหน่วยความจำ
       const el = document.createElement('div'); el.style.height = '10px';
-      pdf = await html2pdf().set({ jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(el).toPdf().get('pdf');
+      pdf = await html2pdf().set({ jsPDF: { unit: 'mm', format: [STICKER.w, STICKER.h], orientation: 'landscape' } }).from(el).toPdf().get('pdf');
     }
     for (let i = 0; i < list.length; i++) {
       if (i % 10 === 0) await step(i + 1);
       const p = list[i]; let cv;
-      try { cv = pdf ? await barcodeImage(p.barcode, p.name, 2, 200) : await barcodeImage(p.barcode, p.name); } catch (e) { bad.push(p); continue; }   // รหัสที่มีอักษรไทย ฯลฯ ทำเป็นแถบไม่ได้
-      if (pdf) {
-        const k = Math.min(60 / cv.width, 38 / cv.height), w = cv.width * k, h = cv.height * k, img = cv.toDataURL('image/jpeg', 0.85);
-        for (let c = 0; c < copies; c++, at++) {
-          const n = at % 21, x = 9 + (n % 3) * 64, y = 8 + Math.floor(n / 3) * 40;
-          if (n === 0) pdf.addPage();
-          pdf.setDrawColor(205); pdf.setLineWidth(0.1); pdf.rect(x, y, 64, 40);
-          pdf.addImage(img, 'JPEG', x + (64 - w) / 2, y + (40 - h) / 2, w, h, 'bc' + i, 'FAST');
-        }
-      } else files.push({ name: barcodeFile(p.barcode, p.name), data: new Uint8Array(await (await new Promise(r => cv.toBlob(r, 'image/png'))).arrayBuffer()) });
-      cv.width = cv.height = 0;
+      try { if (pdf) await drawStickers(pdf, p, copies); else cv = await barcodeImage(p.barcode, p.name); } catch (e) { bad.push(p); continue; }   // รหัสที่มีอักษรไทย ฯลฯ ทำเป็นแถบไม่ได้
+      if (cv) { files.push({ name: barcodeFile(p.barcode, p.name), data: new Uint8Array(await (await new Promise(r => cv.toBlob(r, 'image/png'))).arrayBuffer()) }); cv.width = cv.height = 0; }
     }
     if (bad.length === list.length) throw new Error('รหัสของสินค้าที่เลือกทำเป็นบาร์โค้ดไม่ได้');
     if (pdf) pdf.deletePage(1);
@@ -818,8 +840,9 @@ async function askBarcodes() {
       <input class="input" id="bc-q" placeholder="ค้นหาชื่อสินค้า หรือบาร์โค้ด" aria-label="ค้นหาสินค้า" autocomplete="off">
       <div class="bc-bar"><label class="check"><input type="checkbox" id="bc-all"> <span id="bc-all-t"></span></label><label class="check"><input type="checkbox" id="bc-have"> เฉพาะที่มีของ</label></div>
       <div class="bc-list" id="bc-list"></div>
-      <div class="bc-bar"><b id="bc-n" role="status"></b><label class="bc-copies">พิมพ์สินค้าละ <input class="input input-sm" id="bc-copies" type="number" inputmode="numeric" min="1" max="50" value="1"> ดวง (PDF)</label></div></div>`,
-    showCancelButton: true, showDenyButton: true, cancelButtonText: 'ยกเลิก', confirmButtonText: '<i class="bi bi-file-earmark-pdf"></i> PDF สำหรับพิมพ์', denyButtonText: '<i class="bi bi-file-earmark-zip"></i> รูปแยกไฟล์ (ZIP)',
+      <div class="bc-bar"><b id="bc-n" role="status"></b><label class="bc-copies">พิมพ์สินค้าละ <input class="input input-sm" id="bc-copies" type="number" inputmode="numeric" min="1" max="50" value="1"> ดวง</label></div>
+      <p class="hint"><i class="bi bi-printer"></i> สติกเกอร์ 50 × 30 มม. หน้าละ 1 ดวง ตอนพิมพ์ให้เลือกกระดาษ 50 × 30 มม. และขนาดจริง (100%)</p></div>`,
+    showCancelButton: true, showDenyButton: true, cancelButtonText: 'ยกเลิก', confirmButtonText: '<i class="bi bi-file-earmark-pdf"></i> PDF สติกเกอร์', denyButtonText: '<i class="bi bi-file-earmark-zip"></i> รูปแยกไฟล์ (ZIP)',
     customClass: { denyButton: 'swal-deny-dark' }, preConfirm: done, preDeny: done,
     didOpen: () => {
       const count = () => {
